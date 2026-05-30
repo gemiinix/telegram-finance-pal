@@ -1,18 +1,62 @@
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PiggyBank } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
 
 const Auth = ({ mode }: { mode: "login" | "signup" }) => {
   const navigate = useNavigate();
   const isSignup = mode === "signup";
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success(isSignup ? "Conta criada com sucesso!" : "Bem-vindo de volta!");
-    navigate(isSignup ? "/onboarding" : "/app");
+    setLoading(true);
+
+    try {
+      if (isSignup) {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: name,
+            },
+          },
+        });
+
+        if (error) throw error;
+
+        if (data.user) {
+          await supabase.from("profiles").upsert({
+            id: data.user.id,
+            full_name: name,
+            email,
+            currency: "BRL",
+          });
+        }
+
+        toast.success("Conta criada com sucesso!");
+        navigate("/onboarding");
+        return;
+      }
+
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+
+      toast.success("Bem-vindo de volta!");
+      navigate("/app");
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível autenticar. Verifique os dados e tente novamente.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -23,31 +67,31 @@ const Auth = ({ mode }: { mode: "login" | "signup" }) => {
             <div className="w-9 h-9 rounded-xl gradient-primary flex items-center justify-center shadow-glow">
               <PiggyBank className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="font-display font-bold text-lg">Finzap</span>
+            <span className="font-display font-bold text-lg">Controle Financeiro</span>
           </Link>
           <div>
             <h1 className="font-display text-3xl font-bold">{isSignup ? "Crie sua conta" : "Entre na sua conta"}</h1>
             <p className="text-muted-foreground mt-2">
-              {isSignup ? "Comece a organizar suas finanças em 2 minutos." : "Acesse seu painel financeiro."}
+              {isSignup ? "Comece a organizar suas finanças pessoais." : "Acesse seu painel financeiro."}
             </p>
           </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignup && (
               <div className="space-y-1.5">
                 <Label htmlFor="name">Nome</Label>
-                <Input id="name" placeholder="João Silva" required />
+                <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Seu nome" required />
               </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="email">E-mail</Label>
-              <Input id="email" type="email" placeholder="voce@email.com" required />
+              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">Senha</Label>
-              <Input id="password" type="password" placeholder="••••••••" required />
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" minLength={6} required />
             </div>
-            <Button type="submit" className="w-full gradient-primary text-primary-foreground shadow-glow h-11">
-              {isSignup ? "Criar conta" : "Entrar"}
+            <Button type="submit" disabled={loading} className="w-full gradient-primary text-primary-foreground shadow-glow h-11">
+              {loading ? "Aguarde..." : isSignup ? "Criar conta" : "Entrar"}
             </Button>
           </form>
           <p className="text-center text-sm text-muted-foreground">
@@ -67,7 +111,7 @@ const Auth = ({ mode }: { mode: "login" | "signup" }) => {
                 Recebi 3500 de salário
               </div>
               <div className="bg-secondary rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[85%] text-sm w-fit">
-                ✅ Receita registrada: <strong>R$ 3.500</strong> em 💼 Salário
+                O assistente registra a receita na sua conta quando o Telegram estiver configurado.
               </div>
             </div>
           </div>
