@@ -57,6 +57,7 @@ const Accounts = () => {
   const [initialBalance, setInitialBalance] = useState("");
 
   const total = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const shouldShowForm = showForm || (!loading && accounts.length === 0);
 
   const loadAccounts = async () => {
     setLoading(true);
@@ -132,14 +133,22 @@ const Accounts = () => {
 
       <div className="flex justify-between items-center">
         <h2 className="font-display font-bold text-lg">Minhas contas</h2>
-        <Button onClick={() => setShowForm((value) => !value)} className="gradient-primary text-primary-foreground shadow-glow">
-          {showForm ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
-          {showForm ? "Cancelar" : "Nova conta"}
-        </Button>
+        {accounts.length > 0 && (
+          <Button onClick={() => setShowForm((value) => !value)} className="gradient-primary text-primary-foreground shadow-glow">
+            {showForm ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+            {showForm ? "Cancelar" : "Nova conta"}
+          </Button>
+        )}
       </div>
 
-      {showForm && (
+      {shouldShowForm && (
         <Card className="p-5 shadow-soft border-border">
+          {accounts.length === 0 && !loading && (
+            <div className="mb-4">
+              <h3 className="font-display font-bold text-lg">Crie sua primeira conta</h3>
+              <p className="text-sm text-muted-foreground mt-1">Cadastre uma conta, carteira, cartão ou Pix para começar a organizar seus lançamentos.</p>
+            </div>
+          )}
           <form onSubmit={createAccount} className="grid md:grid-cols-4 gap-4 items-end">
             <div className="md:col-span-2">
               <Label>Nome da conta</Label>
@@ -170,16 +179,7 @@ const Accounts = () => {
         <Card className="p-6 shadow-soft border-border text-sm text-muted-foreground">
           Carregando contas...
         </Card>
-      ) : accounts.length === 0 ? (
-        <Card className="p-8 shadow-soft border-border text-center">
-          <Wallet className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-          <h3 className="font-display font-bold text-lg">Nenhuma conta cadastrada</h3>
-          <p className="text-sm text-muted-foreground mt-1">Crie sua primeira conta, carteira, cartão ou Pix para começar a organizar seus lançamentos.</p>
-          <Button onClick={() => setShowForm(true)} className="gradient-primary text-primary-foreground shadow-glow mt-5">
-            <Plus className="w-4 h-4 mr-1" /> Criar primeira conta
-          </Button>
-        </Card>
-      ) : (
+      ) : accounts.length === 0 ? null : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {accounts.map((account) => {
             const Icon = iconMap[account.type] || Wallet;
