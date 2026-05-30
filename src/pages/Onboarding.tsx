@@ -5,12 +5,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Check, Send, Wallet, Tag, User } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
+import { categories as defaultCategoryData } from "@/lib/mock-data";
 
 const steps = [
   { icon: User, title: "Seus dados", desc: "Vamos personalizar sua experiência" },
   { icon: Wallet, title: "Moeda e saldo", desc: "Configure sua moeda padrão" },
   { icon: Tag, title: "Categorias", desc: "Escolha o que faz sentido pra você" },
-  { icon: Send, title: "Conectar Telegram", desc: "O coração do Finzap" },
+  { icon: Send, title: "Conectar Telegram", desc: "Configure agora ou deixe para depois" },
 ];
 
 const defaultCats = ["Alimentação", "Transporte", "Moradia", "Saúde", "Lazer", "Mercado", "Salário", "Assinaturas"];
@@ -19,12 +21,100 @@ const Onboarding = () => {
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<string[]>(defaultCats);
+  const [name, setName] = useState("");
+  const [telegramUsername, setTelegramUsername] = useState("");
+  const [currency, setCurrency] = useState("BRL");
+  const [initialBalance, setInitialBalance] = useState("");
+  const [botUsername, setBotUsername] = useState("");
+  const [botToken, setBotToken] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const saveOnboarding = async () => {
+    setSaving(true);
+
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getUser();
+      if (sessionError) throw sessionError;
+
+      const user = sessionData.user;
+      if (!user) {
+        toast.error("Sessão não encontrada. Faça login novamente.");
+        navigate("/login");
+        return;
+      }
+
+      const fullName = name.trim() || user.user_metadata?.full_name || user.email?.split("@")[0] || "Usuário";
+
+      const { error: profileError } = await supabase.from("profiles").upsert({
+        id: user.id,
+        full_name: fullName,
+        email: user.email,
+        currency,
+        updated_at: new Date().toISOString(),
+      });
+
+      if (profileError) throw profileError;
+
+      const selectedCategories = defaultCategoryData
+        .filter((category) => selected.includes(category.name))
+        .map((category) => ({
+          user_id: user.id,
+          name: category.name,
+          type: category.type,
+          color: category.color,
+          icon: category.icon,
+          is_default: true,
+        }));
+
+      if (selectedCategories.length > 0) {
+        const { error: categoriesError } = await supabase.from("categories").insert(selectedCategories);
+        if (categoriesError && categoriesError.code !== "23505") throw categoriesError;
+      }
+
+      const parsedInitialBalance = Number(initialBalance.replace(",", "."));
+      if (!Number.isNaN(parsedInitialBalance) && parsedInitialBalance !== 0) {
+        const { error: accountError } = await supabase.from("accounts").insert({
+          user_id: user.id,
+          name: "Conta inicial",
+          type: "bank",
+          initial_balance: parsedInitialBalance,
+          current_balance: parsedInitialBalance,
+          color: "#3b82f6",
+          icon: "wallet",
+        });
+
+        if (accountError) throw accountError;
+      }
+
+      if (botUsername.trim() || telegramUsername.trim()) {
+        const { error: telegramError } = await supabase.from("telegram_integrations").insert({
+          user_id: user.id,
+          bot_username: botUsername.trim() || null,
+          status: botUsername.trim() ? "pending" : "disconnected",
+        });
+
+        if (telegramError) throw telegramError;
+      }
+
+      if (botToken.trim()) {
+        toast.info("Por segurança, o token do bot não será salvo no navegador. Vamos configurar o token no backend do Supabase na etapa do Telegram.");
+      }
+
+      toast.success("Configuração inicial salva com sucesso!");
+      navigate("/app");
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível salvar suas informações.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const next = () => {
     if (step === steps.length - 1) {
-      toast.success("Tudo pronto! Bem-vindo ao Finzap.");
-      navigate("/app");
-    } else setStep(step + 1);
+      saveOnboarding();
+    } else {
+      setStep(step + 1);
+    }
   };
 
   const Icon = steps[step].icon;
@@ -32,7 +122,6 @@ const Onboarding = () => {
   return (
     <div className="min-h-screen gradient-hero flex items-center justify-center p-6">
       <div className="w-full max-w-2xl bg-card rounded-3xl shadow-elevated border border-border p-8 animate-fade-in">
-        {/* Progress */}
         <div className="flex items-center gap-2 mb-8">
           {steps.map((_, i) => (
             <div key={i} className={`h-1.5 flex-1 rounded-full transition-all ${i <= step ? "bg-primary" : "bg-secondary"}`} />
@@ -52,20 +141,30 @@ const Onboarding = () => {
         <div className="mt-8 min-h-[280px]">
           {step === 0 && (
             <div className="space-y-4">
-              <div><Label>Como prefere ser chamado?</Label><Input placeholder="João" className="mt-1.5" /></div>
-              <div><Label>Telegram @username (opcional)</Label><Input placeholder="@joaosilva" className="mt-1.5" /></div>
+              <div>
+                <Label>Como prefere ser chamado?</Label>
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Seu nome" className="mt-1.5" />
+              </div>
+              <div>
+                <Label>Telegram @username (opcional)</Label>
+                <Input value={telegramUsername} onChange={(e) => setTelegramUsername(e.target.value)} placeholder="@seuusuario" className="mt-1.5" />
+              </div>
             </div>
           )}
           {step === 1 && (
             <div className="space-y-4">
-              <div><Label>Moeda padrão</Label>
-                <select className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
-                  <option>BRL — Real Brasileiro</option>
-                  <option>USD — Dólar</option>
-                  <option>EUR — Euro</option>
+              <div>
+                <Label>Moeda padrão</Label>
+                <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                  <option value="BRL">BRL — Real Brasileiro</option>
+                  <option value="USD">USD — Dólar</option>
+                  <option value="EUR">EUR — Euro</option>
                 </select>
               </div>
-              <div><Label>Saldo inicial (opcional)</Label><Input type="number" placeholder="0,00" className="mt-1.5" /></div>
+              <div>
+                <Label>Saldo inicial (opcional)</Label>
+                <Input value={initialBalance} onChange={(e) => setInitialBalance(e.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+              </div>
             </div>
           )}
           {step === 2 && (
@@ -91,21 +190,27 @@ const Onboarding = () => {
                 <ol className="text-sm text-foreground/80 space-y-1 ml-5 list-decimal">
                   <li>Abra o Telegram e busque @BotFather</li>
                   <li>Envie <code className="bg-card px-1 rounded">/newbot</code> e siga as instruções</li>
-                  <li>Cole o token abaixo</li>
+                  <li>Informe o username do bot agora ou configure depois</li>
                 </ol>
               </div>
-              <div><Label>Token do bot</Label><Input placeholder="123456:ABC-DEF..." className="mt-1.5 font-mono text-xs" /></div>
-              <div><Label>Username do bot</Label><Input placeholder="@meufinzap_bot" className="mt-1.5" /></div>
-              <p className="text-xs text-muted-foreground">Você pode pular agora e configurar depois em Configurações.</p>
+              <div>
+                <Label>Token do bot</Label>
+                <Input value={botToken} onChange={(e) => setBotToken(e.target.value)} placeholder="Será configurado no backend do Supabase depois" className="mt-1.5 font-mono text-xs" />
+              </div>
+              <div>
+                <Label>Username do bot</Label>
+                <Input value={botUsername} onChange={(e) => setBotUsername(e.target.value)} placeholder="@seubot" className="mt-1.5" />
+              </div>
+              <p className="text-xs text-muted-foreground">Você pode deixar em branco agora e configurar depois em Assistente Telegram.</p>
             </div>
           )}
         </div>
 
         <div className="flex items-center justify-between mt-8 pt-6 border-t border-border">
-          <button onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}
+          <button onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0 || saving}
             className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-40">Voltar</button>
-          <Button onClick={next} className="gradient-primary text-primary-foreground shadow-glow">
-            {step === steps.length - 1 ? "Concluir" : "Continuar"}
+          <Button onClick={next} disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
+            {saving ? "Salvando..." : step === steps.length - 1 ? "Concluir" : "Continuar"}
           </Button>
         </div>
       </div>
