@@ -1,27 +1,25 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Send, Sparkles, TrendingUp, Shield, Zap, BarChart3, Target, PiggyBank, MessageCircle, CheckCircle2, ArrowRight } from "lucide-react";
+import { Send, TrendingUp, Shield, BarChart3, Target, PiggyBank, MessageCircle, ArrowRight } from "lucide-react";
 
 const Landing = () => {
   return (
     <div className="min-h-screen bg-background">
-      {/* Nav */}
       <nav className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-50">
         <div className="container mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl gradient-primary flex items-center justify-center shadow-glow">
               <PiggyBank className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="font-display font-bold text-lg">Finzap</span>
+            <span className="font-display font-bold text-lg">Controle Financeiro</span>
           </div>
           <div className="flex items-center gap-3">
             <Link to="/login"><Button variant="ghost">Entrar</Button></Link>
-            <Link to="/signup"><Button className="gradient-primary text-primary-foreground shadow-glow">Criar conta grátis</Button></Link>
+            <Link to="/signup"><Button className="gradient-primary text-primary-foreground shadow-glow">Criar conta</Button></Link>
           </div>
         </div>
       </nav>
 
-      {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0 gradient-hero" />
         <div className="container mx-auto px-6 py-20 lg:py-28 relative">
@@ -29,33 +27,30 @@ const Landing = () => {
             <div className="space-y-6 animate-fade-in">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-telegram-soft text-telegram text-sm font-medium">
                 <Send className="w-3.5 h-3.5" />
-                Powered by Telegram
+                Assistente pessoal via Telegram
               </div>
               <h1 className="font-display text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.05]">
-                Controle financeiro<br />
-                <span className="bg-gradient-to-r from-primary to-telegram bg-clip-text text-transparent">por mensagem.</span>
+                Organize suas finanças<br />
+                <span className="bg-gradient-to-r from-primary to-telegram bg-clip-text text-transparent">do seu jeito.</span>
               </h1>
               <p className="text-lg text-muted-foreground max-w-lg leading-relaxed">
-                Diga ao bot do Telegram o que você gastou e o Finzap organiza tudo. Sem planilhas, sem formulários, sem complicação.
+                Um sistema simples para registrar receitas, despesas, contas, metas e orçamentos. Você pode usar o painel web ou enviar comandos para o seu bot do Telegram.
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link to="/signup">
                   <Button size="lg" className="gradient-primary text-primary-foreground shadow-glow h-12 px-6">
-                    Começar grátis <ArrowRight className="ml-1 w-4 h-4" />
+                    Criar minha conta <ArrowRight className="ml-1 w-4 h-4" />
                   </Button>
                 </Link>
-                <Link to="/app">
-                  <Button size="lg" variant="outline" className="h-12 px-6">Ver demonstração</Button>
+                <Link to="/login">
+                  <Button size="lg" variant="outline" className="h-12 px-6">Já tenho conta</Button>
                 </Link>
               </div>
-              <div className="flex items-center gap-6 pt-4 text-sm text-muted-foreground">
-                <div className="flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-success" /> Sem cartão</div>
-                <div className="flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-success" /> Setup em 2 min</div>
-                <div className="flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-success" /> 100% seguro</div>
-              </div>
+              <p className="text-sm text-muted-foreground pt-2">
+                Uso pessoal, sem planos pagos, sem assinatura e sem informações comerciais.
+              </p>
             </div>
 
-            {/* Chat mockup */}
             <div className="relative animate-fade-in">
               <div className="bg-card rounded-3xl shadow-elevated border border-border p-6 max-w-md mx-auto">
                 <div className="flex items-center gap-3 pb-4 border-b border-border">
@@ -63,8 +58,8 @@ const Landing = () => {
                     <Send className="w-5 h-5 text-telegram-foreground" />
                   </div>
                   <div>
-                    <p className="font-semibold text-sm">Finzap Bot</p>
-                    <p className="text-xs text-success flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-success" /> online</p>
+                    <p className="font-semibold text-sm">Seu bot financeiro</p>
+                    <p className="text-xs text-muted-foreground">aguardando configuração</p>
                   </div>
                 </div>
                 <div className="space-y-3 py-4">
@@ -75,8 +70,7 @@ const Landing = () => {
                   </div>
                   <div className="flex justify-start">
                     <div className="bg-secondary rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[85%] text-sm">
-                      ✅ Despesa registrada<br />
-                      <strong>R$ 35,00</strong> em 🍽️ Alimentação, hoje.
+                      O bot interpreta a mensagem e registra a transação na sua conta.
                     </div>
                   </div>
                   <div className="flex justify-end">
@@ -86,35 +80,29 @@ const Landing = () => {
                   </div>
                   <div className="flex justify-start">
                     <div className="bg-secondary rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[85%] text-sm">
-                      📊 Total: <strong>R$ 1.582,30</strong><br />
-                      Top categoria: Mercado (R$ 720)
+                      Quando houver dados reais, o sistema responde com seus totais e categorias.
                     </div>
                   </div>
                 </div>
-              </div>
-              <div className="absolute -top-4 -right-4 bg-card rounded-2xl shadow-elevated border border-border p-3 hidden md:flex items-center gap-2 animate-pulse-soft">
-                <Sparkles className="w-4 h-4 text-warning" />
-                <span className="text-xs font-medium">IA interpretando…</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Features */}
       <section className="py-20 container mx-auto px-6">
         <div className="text-center max-w-2xl mx-auto mb-16">
-          <h2 className="font-display text-4xl font-bold mb-4">Tudo que você precisa, conversando</h2>
-          <p className="text-muted-foreground text-lg">Um assistente financeiro completo no seu Telegram — visualizações ricas no painel web.</p>
+          <h2 className="font-display text-4xl font-bold mb-4">Feito para controle pessoal</h2>
+          <p className="text-muted-foreground text-lg">O foco é simplicidade, privacidade e organização, sem área comercial ou demonstrações fictícias.</p>
         </div>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[
-            { icon: MessageCircle, color: "telegram", title: "Linguagem natural", desc: "“Gastei 50 no Uber” já vira transação categorizada." },
-            { icon: BarChart3, color: "primary", title: "Dashboards lindos", desc: "Saldo, gráficos por categoria, evolução mensal." },
-            { icon: Target, color: "success", title: "Metas e orçamentos", desc: "Defina limites e receba alertas inteligentes." },
-            { icon: Zap, color: "warning", title: "Resposta instantânea", desc: "Confirmação na hora, com correção em 1 toque." },
-            { icon: TrendingUp, color: "primary", title: "Relatórios reais", desc: "Compare meses, exporte CSV, analise tendências." },
-            { icon: Shield, color: "destructive", title: "Privacidade total", desc: "Seus dados são seus. Criptografados e isolados." },
+            { icon: MessageCircle, color: "telegram", title: "Registro por Telegram", desc: "Envie comandos simples para registrar receitas e despesas." },
+            { icon: BarChart3, color: "primary", title: "Painel financeiro", desc: "Acompanhe saldo, categorias, contas e evolução mensal." },
+            { icon: Target, color: "success", title: "Metas e orçamentos", desc: "Defina objetivos e limites mensais para se organizar melhor." },
+            { icon: TrendingUp, color: "primary", title: "Relatórios", desc: "Veja seus dados financeiros por período, categoria e origem." },
+            { icon: Shield, color: "destructive", title: "Dados separados", desc: "Cada conta de usuário acessa apenas suas próprias informações." },
+            { icon: PiggyBank, color: "warning", title: "Uso pessoal", desc: "Sem planos pagos, cobranças, upgrades ou páginas de venda." },
           ].map((f) => (
             <div key={f.title} className="p-6 rounded-2xl bg-card border border-border shadow-soft hover:shadow-card transition-all">
               <div className={`w-11 h-11 rounded-xl bg-${f.color}-soft flex items-center justify-center mb-4`}>
@@ -127,21 +115,27 @@ const Landing = () => {
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="py-20 container mx-auto px-6">
-        <div className="rounded-3xl gradient-primary p-12 text-center text-primary-foreground shadow-elevated">
-          <h2 className="font-display text-4xl font-bold mb-4">Pronto pra organizar suas finanças?</h2>
-          <p className="text-primary-foreground/90 text-lg mb-8 max-w-xl mx-auto">Crie sua conta, conecte o bot e comece a registrar em segundos.</p>
-          <Link to="/signup">
-            <Button size="lg" variant="secondary" className="h-12 px-8 font-semibold">
-              Criar minha conta grátis <ArrowRight className="ml-1 w-4 h-4" />
-            </Button>
-          </Link>
+      <section className="py-16 container mx-auto px-6">
+        <div className="rounded-3xl bg-card border border-border p-10 text-center shadow-soft">
+          <h2 className="font-display text-3xl font-bold mb-4">Acesse sua área financeira</h2>
+          <p className="text-muted-foreground text-lg mb-8 max-w-xl mx-auto">Crie uma conta para começar com seus próprios dados ou entre se já possui cadastro.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link to="/signup">
+              <Button size="lg" className="gradient-primary text-primary-foreground h-12 px-8 font-semibold">
+                Criar conta <ArrowRight className="ml-1 w-4 h-4" />
+              </Button>
+            </Link>
+            <Link to="/login">
+              <Button size="lg" variant="outline" className="h-12 px-8 font-semibold">
+                Entrar
+              </Button>
+            </Link>
+          </div>
         </div>
       </section>
 
       <footer className="border-t border-border py-8 text-center text-sm text-muted-foreground">
-        © 2026 Finzap. Seu assistente financeiro pessoal no Telegram.
+        Sistema pessoal de controle financeiro com Telegram.
       </footer>
     </div>
   );
