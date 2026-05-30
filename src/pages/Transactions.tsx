@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Search, Plus, Send } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
+import { defaultCategories } from "@/lib/default-categories";
 import { toast } from "sonner";
 
 type AccountRow = { id: string; name: string; current_balance: number | null };
@@ -65,27 +66,63 @@ const Transactions = () => {
 
     const userId = userData.user.id;
 
-    const [accountsResult, categoriesResult, transactionsResult] = await Promise.all([
-      supabase.from("accounts").select("id, name, current_balance").eq("user_id", userId).order("created_at", { ascending: true }),
-      supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId).order("name", { ascending: true }),
-      supabase
-        .from("transactions")
-        .select("id, type, amount, description, transaction_date, source, account_id, category_id, accounts(name), categories(name, color, icon)")
-        .eq("user_id", userId)
-        .order("transaction_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-    ]);
+    const accountsResult = await supabase
+      .from("accounts")
+      .select("id, name, current_balance")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true });
+
+    let categoriesResult = await supabase
+      .from("categories")
+      .select("id, name, type, color, icon")
+      .eq("user_id", userId)
+      .order("name", { ascending: true });
+
+    if (!categoriesResult.error && (!categoriesResult.data || categoriesResult.data.length === 0)) {
+      const { error: insertCategoriesError } = await supabase.from("categories").insert(
+        defaultCategories.map((category) => ({
+          user_id: userId,
+          name: category.name,
+          type: category.type,
+          color: category.color,
+          icon: category.icon,
+          is_default: true,
+        }))
+      );
+
+      if (insertCategoriesError) {
+        setMessage(insertCategoriesError.message);
+      } else {
+        categoriesResult = await supabase
+          .from("categories")
+          .select("id, name, type, color, icon")
+          .eq("user_id", userId)
+          .order("name", { ascending: true });
+      }
+    }
+
+    const transactionsResult = await supabase
+      .from("transactions")
+      .select("id, type, amount, description, transaction_date, source, account_id, category_id, accounts(name), categories(name, color, icon)")
+      .eq("user_id", userId)
+      .order("transaction_date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     if (accountsResult.error) setMessage(accountsResult.error.message);
     if (categoriesResult.error) setMessage(categoriesResult.error.message);
     if (transactionsResult.error) setMessage(transactionsResult.error.message);
 
-    setAccounts((accountsResult.data || []) as AccountRow[]);
-    setCategories((categoriesResult.data || []) as CategoryRow[]);
+    const loadedAccounts = (accountsResult.data || []) as AccountRow[];
+    const loadedCategories = (categoriesResult.data || []) as CategoryRow[];
+
+    setAccounts(loadedAccounts);
+    setCategories(loadedCategories);
     setTransactions((transactionsResult.data || []) as TransactionRow[]);
 
-    if (!accountId && accountsResult.data?.[0]) setAccountId(accountsResult.data[0].id);
-    if (!categoryId && categoriesResult.data?.[0]) setCategoryId(categoriesResult.data[0].id);
+    if (!accountId && loadedAccounts[0]) setAccountId(loadedAccounts[0].id);
+
+    const firstExpenseCategory = loadedCategories.find((category) => category.type === "expense" || category.type === "both");
+    if (!categoryId && firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
 
     setLoading(false);
   };
