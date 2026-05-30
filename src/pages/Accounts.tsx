@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
+import { detectBankLogo } from "@/lib/bank-logos";
 import { toast } from "sonner";
 
 type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
@@ -52,15 +53,20 @@ const Accounts = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("bank");
   const [initialBalance, setInitialBalance] = useState("");
+  const [currentBalance, setCurrentBalance] = useState("");
+  const [message, setMessage] = useState("");
 
+  const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const total = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
-  const shouldShowForm = showForm || (!loading && accounts.length === 0);
+  const shouldShowForm = showForm || (!loading && accounts.length === 0) || Boolean(editingId);
 
   const loadAccounts = async () => {
     setLoading(true);
+    setMessage("");
 
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -76,7 +82,9 @@ const Accounts = () => {
       if (error) throw error;
       setAccounts((data || []) as AccountRow[]);
     } catch (error: any) {
-      toast.error(error?.message || "Não foi possível carregar suas contas.");
+      const text = error?.message || "Não foi possível carregar suas contas.";
+      setMessage(text);
+      toast.error(text);
     } finally {
       setLoading(false);
     }
@@ -86,8 +94,42 @@ const Accounts = () => {
     loadAccounts();
   }, []);
 
-  const createAccount = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const resetForm = () => {
+    setName("");
+    setType("bank");
+    setInitialBalance("");
+    setCurrentBalance("");
+    setEditingId(null);
+    setShowForm(false);
+    setMessage("");
+  };
+
+  const startCreate = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const startEdit = (account: AccountRow) => {
+    setEditingId(account.id);
+    setName(account.name);
+    setType(account.type);
+    setInitialBalance(String(account.initial_balance ?? 0).replace(".", ","));
+    setCurrentBalance(String(account.current_balance ?? 0).replace(".", ","));
+    setShowForm(true);
+    setMessage("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const saveAccount = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    setMessage("");
+
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setMessage("Informe o nome da conta.");
+      return;
+    }
+
     setSaving(true);
 
     try {
@@ -95,32 +137,81 @@ const Accounts = () => {
       if (userError) throw userError;
       if (!userData.user) throw new Error("Usuário não autenticado.");
 
-      const balance = Number(initialBalance.replace(",", ".") || 0);
-      if (Number.isNaN(balance)) throw new Error("Informe um saldo inicial válido.");
+      const parsedInitialBalance = Number(initialBalance.replace(",", ".") || 0);
+      const parsedCurrentBalance = editingId
+        ? Number(currentBalance.replace(",", ".") || 0)
+        : parsedInitialBalance;
 
-      const { error } = await supabase.from("accounts").insert({
-        user_id: userData.user.id,
-        name: name.trim(),
+      if (Number.isNaN(parsedInitialBalance) || Number.isNaN(parsedCurrentBalance)) {
+        throw new Error("Informe um saldo válido.");
+      }
+
+      const bank = detectBankLogo(cleanName);
+      const payload = {
+        name: cleanName,
         type,
-        initial_balance: balance,
-        current_balance: balance,
-        color: defaultColorByType[type],
-        icon: type,
-      });
+        initial_balance: parsedInitialBalance,
+        current_balance: parsedCurrentBalance,
+        color: bank?.color || defaultColorByType[type],
+        icon: bank?.logoUrl || type,
+      };
 
-      if (error) throw error;
+      if (editingId) {
+        const { error } = await supabase
+          .from("accounts")
+          .update(payload)
+          .eq("id", editingId)
+          .eq("user_id", userData.user.id);
 
-      toast.success("Conta criada com sucesso!");
-      setName("");
-      setType("bank");
-      setInitialBalance("");
-      setShowForm(false);
-      loadAccounts();
+        if (error) throw error;
+        toast.success("Conta atualizada com sucesso!");
+      } else {
+        const { error } = await supabase.from("accounts").insert({
+          user_id: userData.user.id,
+          ...payload,
+        });
+
+        if (error) throw error;
+        toast.success("Conta criada com sucesso!");
+      }
+
+      resetForm();
+      await loadAccounts();
     } catch (error: any) {
-      toast.error(error?.message || "Não foi possível criar a conta.");
+      const text = error?.message || "Não foi possível salvar a conta.";
+      setMessage(text);
+      toast.error(text);
     } finally {
       setSaving(false);
     }
+  };
+
+  const renderAccountLogo = (account: AccountRow) => {
+    const detected = detectBankLogo(account.name);
+    const logoUrl = account.icon?.startsWith("http") ? account.icon : detected?.logoUrl;
+    const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
+
+    if (logoUrl) {
+      return (
+        <div className="w-12 h-12 rounded-xl bg-white border border-border flex items-center justify-center overflow-hidden shadow-soft">
+          <img
+            src={logoUrl}
+            alt={`Logo ${detected?.label || account.name}`}
+            className="w-9 h-9 object-contain"
+            onError={(event) => {
+              event.currentTarget.style.display = "none";
+            }}
+          />
+        </div>
+      );
+    }
+
+    const Icon = iconMap[account.type] || Wallet;
+    return (
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
+        <Icon className="w-5 h-5" style={{ color }} />
+      </div>
+    );
   };
 
   return (
@@ -134,7 +225,7 @@ const Accounts = () => {
       <div className="flex justify-between items-center">
         <h2 className="font-display font-bold text-lg">Minhas contas</h2>
         {accounts.length > 0 && (
-          <Button onClick={() => setShowForm((value) => !value)} className="gradient-primary text-primary-foreground shadow-glow">
+          <Button type="button" onClick={showForm ? resetForm : startCreate} className="gradient-primary text-primary-foreground shadow-glow">
             {showForm ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
             {showForm ? "Cancelar" : "Nova conta"}
           </Button>
@@ -143,16 +234,25 @@ const Accounts = () => {
 
       {shouldShowForm && (
         <Card className="p-5 shadow-soft border-border">
-          {accounts.length === 0 && !loading && (
-            <div className="mb-4">
-              <h3 className="font-display font-bold text-lg">Crie sua primeira conta</h3>
-              <p className="text-sm text-muted-foreground mt-1">Cadastre uma conta, carteira, cartão ou Pix para começar a organizar seus lançamentos.</p>
+          <div className="mb-4 flex items-center justify-between gap-4">
+            <div>
+              <h3 className="font-display font-bold text-lg">{editingId ? "Editar conta" : accounts.length === 0 ? "Crie sua primeira conta" : "Nova conta"}</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Digite o nome do banco para tentar identificar automaticamente o logo da instituição.
+              </p>
             </div>
-          )}
-          <form onSubmit={createAccount} className="grid md:grid-cols-4 gap-4 items-end">
+            {detectedBank && (
+              <div className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm">
+                <img src={detectedBank.logoUrl} alt={detectedBank.label} className="w-6 h-6 object-contain rounded" />
+                <span className="font-medium">{detectedBank.label}</span>
+              </div>
+            )}
+          </div>
+
+          <form onSubmit={saveAccount} className="grid md:grid-cols-4 gap-4 items-end">
             <div className="md:col-span-2">
               <Label>Nome da conta</Label>
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex: Conta corrente" className="mt-1.5" required />
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex: Nubank, Itaú, Bradesco" className="mt-1.5" required />
             </div>
             <div>
               <Label>Tipo</Label>
@@ -166,9 +266,16 @@ const Accounts = () => {
               <Label>Saldo inicial</Label>
               <Input value={initialBalance} onChange={(event) => setInitialBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
             </div>
+            {editingId && (
+              <div>
+                <Label>Saldo atual</Label>
+                <Input value={currentBalance} onChange={(event) => setCurrentBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+              </div>
+            )}
+            {message && <div className="md:col-span-4 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
             <div className="md:col-span-4 flex justify-end">
               <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
-                {saving ? "Salvando..." : "Salvar conta"}
+                {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar conta"}
               </Button>
             </div>
           </form>
@@ -182,20 +289,27 @@ const Accounts = () => {
       ) : accounts.length === 0 ? null : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {accounts.map((account) => {
-            const Icon = iconMap[account.type] || Wallet;
-            const color = account.color || defaultColorByType[account.type] || "#3b82f6";
+            const detected = detectBankLogo(account.name);
+            const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
             const balance = Number(account.current_balance || 0);
 
             return (
               <Card key={account.id} className="p-5 shadow-soft border-border hover:shadow-card transition-all">
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
-                    <Icon className="w-5 h-5" style={{ color }} />
+                  {renderAccountLogo(account)}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground uppercase">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</span>
+                    <button type="button" onClick={() => startEdit(account)} className="p-2 rounded-lg hover:bg-secondary" title="Editar conta">
+                      <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+                    </button>
                   </div>
-                  <span className="text-xs text-muted-foreground uppercase">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</span>
                 </div>
-                <p className="font-semibold">{account.name}</p>
+                <p className="font-semibold">{detected?.label || account.name}</p>
+                {detected && account.name !== detected.label && <p className="text-xs text-muted-foreground mt-0.5">{account.name}</p>}
                 <p className={`font-display text-2xl font-bold mt-1 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
+                <div className="mt-3 h-1 rounded-full" style={{ backgroundColor: `${color}30` }}>
+                  <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: color }} />
+                </div>
               </Card>
             );
           })}
