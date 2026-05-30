@@ -21,6 +21,7 @@ const AppLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
 
   const currentPage = [...navItems, { to: "/app/telegram", label: "Assistente Telegram", icon: Send }, { to: "/app/settings", label: "Configurações", icon: Settings }]
     .find(n => n.to === location.pathname)?.label || "Dashboard";
@@ -28,15 +29,26 @@ const AppLayout = () => {
   useEffect(() => {
     const loadProfile = async () => {
       try {
+        const { data: sessionData } = await supabase.auth.getSession();
+
+        if (!sessionData.session) {
+          toast.info("Faça login para continuar.");
+          navigate("/login", { replace: true });
+          return;
+        }
+
         const profileData = await ensureProfile();
         setProfile(profileData);
       } catch (error: any) {
         toast.error(error?.message || "Não foi possível carregar o perfil.");
+        navigate("/login", { replace: true });
+      } finally {
+        setCheckingSession(false);
       }
     };
 
     loadProfile();
-  }, []);
+  }, [navigate]);
 
   const initials = useMemo(() => {
     const name = profile?.full_name || profile?.email || "U";
@@ -52,6 +64,14 @@ const AppLayout = () => {
     await supabase.auth.signOut();
     navigate("/login");
   };
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <p className="text-sm text-muted-foreground">Verificando sessão...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-background">
