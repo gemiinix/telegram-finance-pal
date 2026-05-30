@@ -21,8 +21,6 @@ type TransactionRow = {
   source: string | null;
   account_id: string | null;
   category_id: string | null;
-  accounts?: { name: string } | null;
-  categories?: { name: string; color: string | null; icon: string | null } | null;
 };
 
 const today = new Date().toISOString().slice(0, 10);
@@ -43,6 +41,9 @@ const Transactions = () => {
   const [date, setDate] = useState(today);
   const [message, setMessage] = useState("");
 
+  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
+  const accountById = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
+
   const filteredCategories = useMemo(() => {
     return categories.filter((category) => category.type === txType || category.type === "both");
   }, [categories, txType]);
@@ -56,8 +57,9 @@ const Transactions = () => {
 
   const loadData = async () => {
     setLoading(true);
-    const { data: userData } = await supabase.auth.getUser();
+    setMessage("");
 
+    const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) {
       setMessage("Faça login novamente para carregar suas transações.");
       setLoading(false);
@@ -103,7 +105,7 @@ const Transactions = () => {
 
     const transactionsResult = await supabase
       .from("transactions")
-      .select("id, type, amount, description, transaction_date, source, account_id, category_id, accounts(name), categories(name, color, icon)")
+      .select("id, type, amount, description, transaction_date, source, account_id, category_id")
       .eq("user_id", userId)
       .order("transaction_date", { ascending: false })
       .order("created_at", { ascending: false });
@@ -287,20 +289,25 @@ const Transactions = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredTransactions.map((transaction) => (
-                  <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40">
-                    <td className="px-5 py-3.5">
-                      <p className="font-medium">{transaction.description}</p>
-                      {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram mt-0.5"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
-                    </td>
-                    <td className="px-3 py-3.5 text-muted-foreground">{transaction.categories?.name || "Sem categoria"}</td>
-                    <td className="px-3 py-3.5 text-muted-foreground">{transaction.accounts?.name || "Sem conta"}</td>
-                    <td className="px-3 py-3.5 text-muted-foreground">{new Date(transaction.transaction_date).toLocaleDateString("pt-BR")}</td>
-                    <td className={`px-3 py-3.5 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>
-                      {transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}
-                    </td>
-                  </tr>
-                ))}
+                {filteredTransactions.map((transaction) => {
+                  const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
+                  const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
+
+                  return (
+                    <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40">
+                      <td className="px-5 py-3.5">
+                        <p className="font-medium">{transaction.description}</p>
+                        {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram mt-0.5"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
+                      </td>
+                      <td className="px-3 py-3.5 text-muted-foreground">{category?.name || "Sem categoria"}</td>
+                      <td className="px-3 py-3.5 text-muted-foreground">{account?.name || "Sem conta"}</td>
+                      <td className="px-3 py-3.5 text-muted-foreground">{new Date(transaction.transaction_date).toLocaleDateString("pt-BR")}</td>
+                      <td className={`px-3 py-3.5 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>
+                        {transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
