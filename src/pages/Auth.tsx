@@ -21,10 +21,12 @@ const Auth = ({ mode }: { mode: "login" | "signup" }) => {
 
     try {
       if (isSignup) {
+        const redirectTo = `${window.location.origin}/auth/callback?next=/onboarding`;
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
+            emailRedirectTo: redirectTo,
             data: {
               full_name: name,
             },
@@ -42,8 +44,12 @@ const Auth = ({ mode }: { mode: "login" | "signup" }) => {
           });
         }
 
-        toast.success("Conta criada com sucesso!");
-        navigate("/onboarding");
+        if (data.session) {
+          toast.success("Conta criada com sucesso!");
+          navigate("/onboarding");
+        } else {
+          toast.success("Conta criada! Confirme seu e-mail para continuar.");
+        }
         return;
       }
 
