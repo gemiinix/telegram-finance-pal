@@ -1,7 +1,11 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, Target, PiggyBank, FileBarChart, Send, Settings, LogOut, Bell, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { supabase } from "@/lib/supabase";
+import { ensureProfile, UserProfile } from "@/lib/profile";
+import { toast } from "sonner";
 
 const navItems = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -15,19 +19,49 @@ const navItems = [
 
 const AppLayout = () => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
   const currentPage = [...navItems, { to: "/app/telegram", label: "Assistente Telegram", icon: Send }, { to: "/app/settings", label: "Configurações", icon: Settings }]
     .find(n => n.to === location.pathname)?.label || "Dashboard";
 
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const profileData = await ensureProfile();
+        setProfile(profileData);
+      } catch (error: any) {
+        toast.error(error?.message || "Não foi possível carregar o perfil.");
+      }
+    };
+
+    loadProfile();
+  }, []);
+
+  const initials = useMemo(() => {
+    const name = profile?.full_name || profile?.email || "U";
+    return name
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join("") || "U";
+  }, [profile]);
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    navigate("/login");
+  };
+
   return (
     <div className="flex min-h-screen bg-background">
-      {/* Sidebar */}
       <aside className="hidden lg:flex w-64 flex-col border-r border-border bg-sidebar fixed inset-y-0">
         <div className="p-6">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl gradient-primary flex items-center justify-center shadow-glow">
               <PiggyBank className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="font-display font-bold text-lg">Finzap</span>
+            <span className="font-display font-bold text-lg">Controle Financeiro</span>
           </div>
         </div>
         <nav className="flex-1 px-3 space-y-1">
@@ -62,7 +96,6 @@ const AppLayout = () => {
             >
               <Send className="w-4 h-4" />
               Assistente Telegram
-              <span className="ml-auto w-2 h-2 rounded-full bg-success animate-pulse-soft" />
             </NavLink>
             <NavLink
               to="/app/settings"
@@ -80,18 +113,19 @@ const AppLayout = () => {
         <div className="p-3 border-t border-border">
           <div className="flex items-center gap-3 px-2 py-2">
             <Avatar className="w-9 h-9">
-              <AvatarFallback className="bg-primary-soft text-primary font-semibold">JS</AvatarFallback>
+              <AvatarFallback className="bg-primary-soft text-primary font-semibold">{initials}</AvatarFallback>
             </Avatar>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">João Silva</p>
-              <p className="text-xs text-muted-foreground truncate">joao@email.com</p>
+              <p className="text-sm font-medium truncate">{profile?.full_name || "Usuário"}</p>
+              <p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p>
             </div>
-            <LogOut className="w-4 h-4 text-muted-foreground cursor-pointer hover:text-foreground" />
+            <button onClick={signOut} title="Sair" className="p-1 rounded hover:bg-secondary">
+              <LogOut className="w-4 h-4 text-muted-foreground hover:text-foreground" />
+            </button>
           </div>
         </div>
       </aside>
 
-      {/* Main */}
       <div className="flex-1 lg:ml-64">
         <header className="h-16 border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-30 flex items-center justify-between px-6">
           <div>
@@ -104,7 +138,6 @@ const AppLayout = () => {
             </div>
             <button className="relative w-10 h-10 rounded-lg hover:bg-secondary flex items-center justify-center">
               <Bell className="w-5 h-5 text-muted-foreground" />
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-destructive" />
             </button>
           </div>
         </header>
