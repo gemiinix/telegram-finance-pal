@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
-import { detectBankLogo } from "@/lib/bank-logos";
+import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
 import { toast } from "sonner";
 
 type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
@@ -48,6 +48,55 @@ const defaultColorByType: Record<AccountType, string> = {
   cash: "#64748b",
 };
 
+const getStorageLogoUrl = (bank: BankLogo | null) => {
+  if (!bank) return "";
+  const { data } = supabase.storage.from("bank-logos").getPublicUrl(bank.fileName);
+  return data.publicUrl;
+};
+
+const getInitials = (name: string) =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+const AccountLogo = ({ account }: { account: AccountRow }) => {
+  const detected = detectBankLogo(account.name);
+  const logoUrl = getStorageLogoUrl(detected);
+  const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
+  const [failed, setFailed] = useState(false);
+
+  if (logoUrl && !failed) {
+    return (
+      <div className="w-12 h-12 rounded-xl bg-white border border-border flex items-center justify-center overflow-hidden shadow-soft">
+        <img
+          src={logoUrl}
+          alt={`Logo ${detected?.label || account.name}`}
+          className="w-9 h-9 object-contain"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  if (detected) {
+    return (
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm" style={{ backgroundColor: `${color}20`, color }}>
+        {getInitials(detected.label)}
+      </div>
+    );
+  }
+
+  const Icon = iconMap[account.type] || Wallet;
+  return (
+    <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
+      <Icon className="w-5 h-5" style={{ color }} />
+    </div>
+  );
+};
+
 const Accounts = () => {
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +110,7 @@ const Accounts = () => {
   const [message, setMessage] = useState("");
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
+  const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
   const total = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const shouldShowForm = showForm || (!loading && accounts.length === 0) || Boolean(editingId);
 
@@ -153,7 +203,7 @@ const Accounts = () => {
         initial_balance: parsedInitialBalance,
         current_balance: parsedCurrentBalance,
         color: bank?.color || defaultColorByType[type],
-        icon: bank?.logoUrl || type,
+        icon: bank?.fileName || type,
       };
 
       if (editingId) {
@@ -186,34 +236,6 @@ const Accounts = () => {
     }
   };
 
-  const renderAccountLogo = (account: AccountRow) => {
-    const detected = detectBankLogo(account.name);
-    const logoUrl = account.icon?.startsWith("http") ? account.icon : detected?.logoUrl;
-    const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
-
-    if (logoUrl) {
-      return (
-        <div className="w-12 h-12 rounded-xl bg-white border border-border flex items-center justify-center overflow-hidden shadow-soft">
-          <img
-            src={logoUrl}
-            alt={`Logo ${detected?.label || account.name}`}
-            className="w-9 h-9 object-contain"
-            onError={(event) => {
-              event.currentTarget.style.display = "none";
-            }}
-          />
-        </div>
-      );
-    }
-
-    const Icon = iconMap[account.type] || Wallet;
-    return (
-      <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
-        <Icon className="w-5 h-5" style={{ color }} />
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-5 max-w-7xl">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
@@ -238,12 +260,12 @@ const Accounts = () => {
             <div>
               <h3 className="font-display font-bold text-lg">{editingId ? "Editar conta" : accounts.length === 0 ? "Crie sua primeira conta" : "Nova conta"}</h3>
               <p className="text-sm text-muted-foreground mt-1">
-                Digite o nome do banco para tentar identificar automaticamente o logo da instituição.
+                Digite o nome do banco para identificar automaticamente o logo salvo no Supabase Storage.
               </p>
             </div>
             {detectedBank && (
               <div className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm">
-                <img src={detectedBank.logoUrl} alt={detectedBank.label} className="w-6 h-6 object-contain rounded" />
+                <img src={detectedPreviewUrl} alt={detectedBank.label} className="w-6 h-6 object-contain rounded" />
                 <span className="font-medium">{detectedBank.label}</span>
               </div>
             )}
@@ -296,7 +318,7 @@ const Accounts = () => {
             return (
               <Card key={account.id} className="p-5 shadow-soft border-border hover:shadow-card transition-all">
                 <div className="flex items-start justify-between mb-4">
-                  {renderAccountLogo(account)}
+                  <AccountLogo account={account} />
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground uppercase">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</span>
                     <button type="button" onClick={() => startEdit(account)} className="p-2 rounded-lg hover:bg-secondary" title="Editar conta">
