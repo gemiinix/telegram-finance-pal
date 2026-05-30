@@ -1,12 +1,127 @@
+import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp } from "lucide-react";
-import { accounts, formatCurrency } from "@/lib/mock-data";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X } from "lucide-react";
+import { formatCurrency } from "@/lib/mock-data";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 
-const iconMap = { bank: Landmark, wallet: Wallet, credit: CreditCard, pix: Banknote, investment: TrendingUp, cash: Banknote };
+type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
+
+type AccountRow = {
+  id: string;
+  name: string;
+  type: AccountType;
+  initial_balance: number | null;
+  current_balance: number | null;
+  color: string | null;
+  icon: string | null;
+};
+
+const iconMap = {
+  bank: Landmark,
+  wallet: Wallet,
+  credit: CreditCard,
+  pix: Banknote,
+  investment: TrendingUp,
+  cash: Banknote,
+};
+
+const accountTypes = [
+  { value: "bank", label: "Banco" },
+  { value: "wallet", label: "Carteira" },
+  { value: "credit", label: "Cartão de crédito" },
+  { value: "pix", label: "Pix" },
+  { value: "investment", label: "Investimentos" },
+  { value: "cash", label: "Dinheiro" },
+] as const;
+
+const defaultColorByType: Record<AccountType, string> = {
+  bank: "#3b82f6",
+  wallet: "#22c55e",
+  credit: "#8b5cf6",
+  pix: "#06b6d4",
+  investment: "#0ea5e9",
+  cash: "#64748b",
+};
 
 const Accounts = () => {
-  const total = accounts.reduce((s, a) => s + a.balance, 0);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<AccountType>("bank");
+  const [initialBalance, setInitialBalance] = useState("");
+
+  const total = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+
+  const loadAccounts = async () => {
+    setLoading(true);
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) throw new Error("Usuário não autenticado.");
+
+      const { data, error } = await supabase
+        .from("accounts")
+        .select("id, name, type, initial_balance, current_balance, color, icon")
+        .eq("user_id", userData.user.id)
+        .order("created_at", { ascending: true });
+
+      if (error) throw error;
+      setAccounts((data || []) as AccountRow[]);
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível carregar suas contas.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAccounts();
+  }, []);
+
+  const createAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) throw new Error("Usuário não autenticado.");
+
+      const balance = Number(initialBalance.replace(",", ".") || 0);
+      if (Number.isNaN(balance)) throw new Error("Informe um saldo inicial válido.");
+
+      const { error } = await supabase.from("accounts").insert({
+        user_id: userData.user.id,
+        name: name.trim(),
+        type,
+        initial_balance: balance,
+        current_balance: balance,
+        color: defaultColorByType[type],
+        icon: type,
+      });
+
+      if (error) throw error;
+
+      toast.success("Conta criada com sucesso!");
+      setName("");
+      setType("bank");
+      setInitialBalance("");
+      setShowForm(false);
+      loadAccounts();
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível criar a conta.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-7xl">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
@@ -14,27 +129,78 @@ const Accounts = () => {
         <p className="font-display text-4xl font-bold mt-1">{formatCurrency(total)}</p>
         <p className="text-sm opacity-80 mt-2">{accounts.length} contas ativas</p>
       </Card>
+
       <div className="flex justify-between items-center">
         <h2 className="font-display font-bold text-lg">Minhas contas</h2>
-        <Button className="gradient-primary text-primary-foreground shadow-glow"><Plus className="w-4 h-4 mr-1" /> Nova conta</Button>
+        <Button onClick={() => setShowForm((value) => !value)} className="gradient-primary text-primary-foreground shadow-glow">
+          {showForm ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+          {showForm ? "Cancelar" : "Nova conta"}
+        </Button>
       </div>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {accounts.map(a => {
-          const Icon = iconMap[a.type];
-          return (
-            <Card key={a.id} className="p-5 shadow-soft border-border hover:shadow-card transition-all cursor-pointer">
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${a.color}20` }}>
-                  <Icon className="w-5 h-5" style={{ color: a.color }} />
+
+      {showForm && (
+        <Card className="p-5 shadow-soft border-border">
+          <form onSubmit={createAccount} className="grid md:grid-cols-4 gap-4 items-end">
+            <div className="md:col-span-2">
+              <Label>Nome da conta</Label>
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex: Conta corrente" className="mt-1.5" required />
+            </div>
+            <div>
+              <Label>Tipo</Label>
+              <select value={type} onChange={(event) => setType(event.target.value as AccountType)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                {accountTypes.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label>Saldo inicial</Label>
+              <Input value={initialBalance} onChange={(event) => setInitialBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+            </div>
+            <div className="md:col-span-4 flex justify-end">
+              <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
+                {saving ? "Salvando..." : "Salvar conta"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {loading ? (
+        <Card className="p-6 shadow-soft border-border text-sm text-muted-foreground">
+          Carregando contas...
+        </Card>
+      ) : accounts.length === 0 ? (
+        <Card className="p-8 shadow-soft border-border text-center">
+          <Wallet className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+          <h3 className="font-display font-bold text-lg">Nenhuma conta cadastrada</h3>
+          <p className="text-sm text-muted-foreground mt-1">Crie sua primeira conta, carteira, cartão ou Pix para começar a organizar seus lançamentos.</p>
+          <Button onClick={() => setShowForm(true)} className="gradient-primary text-primary-foreground shadow-glow mt-5">
+            <Plus className="w-4 h-4 mr-1" /> Criar primeira conta
+          </Button>
+        </Card>
+      ) : (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {accounts.map((account) => {
+            const Icon = iconMap[account.type] || Wallet;
+            const color = account.color || defaultColorByType[account.type] || "#3b82f6";
+            const balance = Number(account.current_balance || 0);
+
+            return (
+              <Card key={account.id} className="p-5 shadow-soft border-border hover:shadow-card transition-all">
+                <div className="flex items-start justify-between mb-4">
+                  <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
+                    <Icon className="w-5 h-5" style={{ color }} />
+                  </div>
+                  <span className="text-xs text-muted-foreground uppercase">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</span>
                 </div>
-                <span className="text-xs text-muted-foreground uppercase">{a.type}</span>
-              </div>
-              <p className="font-semibold">{a.name}</p>
-              <p className={`font-display text-2xl font-bold mt-1 ${a.balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(a.balance)}</p>
-            </Card>
-          );
-        })}
-      </div>
+                <p className="font-semibold">{account.name}</p>
+                <p className={`font-display text-2xl font-bold mt-1 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };
