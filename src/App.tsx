@@ -5,6 +5,18 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Index from "./pages/Index.tsx";
 import NotFound from "./pages/NotFound.tsx";
+import Auth from "./pages/Auth";
+import Onboarding from "./pages/Onboarding";
+import AppLayout from "./components/AppLayout";
+import Dashboard from "./pages/Dashboard";
+import Transactions from "./pages/Transactions";
+import Categories from "./pages/Categories";
+import Accounts from "./pages/Accounts";
+import Goals from "./pages/Goals";
+import Budgets from "./pages/Budgets";
+import Reports from "./pages/Reports";
+import TelegramAssistant from "./pages/TelegramAssistant";
+import Settings from "./pages/Settings";
 
 const queryClient = new QueryClient();
 
@@ -16,7 +28,20 @@ const App = () => (
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Index />} />
-          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+          <Route path="/login" element={<Auth mode="login" />} />
+          <Route path="/signup" element={<Auth mode="signup" />} />
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/app" element={<AppLayout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="transactions" element={<Transactions />} />
+            <Route path="categories" element={<Categories />} />
+            <Route path="accounts" element={<Accounts />} />
+            <Route path="goals" element={<Goals />} />
+            <Route path="budgets" element={<Budgets />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="telegram" element={<TelegramAssistant />} />
+            <Route path="settings" element={<Settings />} />
+          </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
