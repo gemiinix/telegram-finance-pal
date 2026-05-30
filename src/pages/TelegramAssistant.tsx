@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Send, CheckCircle2, AlertCircle, Eye, EyeOff, Copy, Sparkles, Zap, MessageCircle } from "lucide-react";
+import { Send, AlertCircle, Eye, EyeOff, Copy, Sparkles, Zap, MessageCircle } from "lucide-react";
 import { telegramMessages, formatDate, formatCurrency } from "@/lib/mock-data";
 import { toast } from "sonner";
 
@@ -45,10 +45,12 @@ const interpret = (text: string) => {
 
 const TelegramAssistant = () => {
   const [showToken, setShowToken] = useState(false);
-  const [token, setToken] = useState("7891234567:AAH8z9K4N2pQrSt1uVwXyZ3aBcDeFgHiJk");
+  const [token, setToken] = useState("");
+  const [botUsername, setBotUsername] = useState("");
+  const [chatId, setChatId] = useState("");
   const [testMsg, setTestMsg] = useState("");
   const [testResult, setTestResult] = useState<any>(null);
-  const [connected] = useState(true);
+  const connected = Boolean(token && botUsername && chatId);
 
   const handleTest = () => {
     if (!testMsg.trim()) return;
@@ -56,11 +58,10 @@ const TelegramAssistant = () => {
     setTestResult(r);
   };
 
-  const webhookUrl = "https://api.finzap.app/webhook/telegram/u_4f8a2b";
+  const webhookUrl = "Configure o webhook no Supabase para ativar o bot";
 
   return (
     <div className="space-y-5 max-w-7xl">
-      {/* Hero status */}
       <Card className="p-6 gradient-telegram text-telegram-foreground border-0 shadow-elevated overflow-hidden relative">
         <div className="absolute -right-8 -top-8 w-40 h-40 bg-white/10 rounded-full" />
         <div className="absolute -right-16 -bottom-16 w-56 h-56 bg-white/5 rounded-full" />
@@ -70,23 +71,24 @@ const TelegramAssistant = () => {
           </div>
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
-              <h2 className="font-display text-2xl font-bold">@meufinzap_bot</h2>
-              <Badge className="bg-success text-success-foreground border-0 gap-1"><span className="w-1.5 h-1.5 rounded-full bg-success-foreground animate-pulse-soft" /> Online</Badge>
+              <h2 className="font-display text-2xl font-bold">Assistente Telegram</h2>
+              <Badge className={`${connected ? "bg-success text-success-foreground" : "bg-warning text-warning-foreground"} border-0 gap-1`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-soft" /> {connected ? "Conectado" : "Não conectado"}
+              </Badge>
             </div>
-            <p className="text-sm opacity-90">Webhook configurado · 12 mensagens processadas hoje</p>
+            <p className="text-sm opacity-90">Configure seu bot para registrar transações por mensagem.</p>
           </div>
-          <Button variant="secondary" onClick={() => toast.success("Conexão OK! Bot respondendo em 142ms.")}>
+          <Button variant="secondary" onClick={() => toast.info("A conexão real será testada após configurar o backend do Telegram no Supabase.") }>
             <Zap className="w-4 h-4 mr-1.5" /> Testar conexão
           </Button>
         </div>
       </Card>
 
       <div className="grid lg:grid-cols-3 gap-5">
-        {/* Configuração */}
         <Card className="p-6 shadow-soft border-border lg:col-span-2 space-y-4">
           <div>
             <h3 className="font-display font-bold text-lg">Configuração do bot</h3>
-            <p className="text-xs text-muted-foreground">Credenciais e webhook</p>
+            <p className="text-xs text-muted-foreground">Preencha com os dados reais do seu bot Telegram</p>
           </div>
 
           <div>
@@ -97,6 +99,7 @@ const TelegramAssistant = () => {
                   type={showToken ? "text" : "password"}
                   value={token}
                   onChange={e => setToken(e.target.value)}
+                  placeholder="Cole aqui o token gerado pelo BotFather"
                   className="font-mono text-xs pr-10"
                 />
                 <button onClick={() => setShowToken(!showToken)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground">
@@ -109,11 +112,11 @@ const TelegramAssistant = () => {
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <Label className="text-xs">Username do bot</Label>
-              <Input value="@meufinzap_bot" readOnly className="mt-1.5" />
+              <Input value={botUsername} onChange={e => setBotUsername(e.target.value)} placeholder="@seu_bot" className="mt-1.5" />
             </div>
             <div>
               <Label className="text-xs">Chat ID vinculado</Label>
-              <Input value="498273645" readOnly className="mt-1.5 font-mono" />
+              <Input value={chatId} onChange={e => setChatId(e.target.value)} placeholder="Será preenchido após vincular" className="mt-1.5 font-mono" />
             </div>
           </div>
 
@@ -138,7 +141,6 @@ const TelegramAssistant = () => {
           </div>
         </Card>
 
-        {/* Simulador */}
         <Card className="p-6 shadow-soft border-border">
           <div className="flex items-center gap-2 mb-3">
             <Sparkles className="w-4 h-4 text-warning" />
@@ -160,7 +162,7 @@ const TelegramAssistant = () => {
             </div>
           )}
           <div className="mt-4 pt-4 border-t border-border">
-            <p className="text-xs font-medium text-muted-foreground mb-2">Exemplos</p>
+            <p className="text-xs font-medium text-muted-foreground mb-2">Exemplos de comandos</p>
             <div className="flex flex-wrap gap-1.5">
               {examples.slice(0, 5).map(e => (
                 <button key={e} onClick={() => { setTestMsg(e); }} className="text-xs px-2 py-1 rounded-md bg-secondary hover:bg-accent text-foreground/80">{e}</button>
@@ -170,7 +172,6 @@ const TelegramAssistant = () => {
         </Card>
       </div>
 
-      {/* Histórico de mensagens */}
       <Card className="p-6 shadow-soft border-border">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -179,22 +180,26 @@ const TelegramAssistant = () => {
           </div>
           <Badge variant="outline">{telegramMessages.length} mensagens</Badge>
         </div>
-        <div className="bg-secondary/40 rounded-2xl p-4 max-h-[500px] overflow-y-auto space-y-3">
-          {telegramMessages.map(m => (
-            <div key={m.id} className={`flex ${m.direction === "in" ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[75%] ${m.direction === "in" ? "bg-primary text-primary-foreground" : "bg-card border border-border"} rounded-2xl px-4 py-2.5 shadow-soft`}>
-                <p className="text-sm">{m.text}</p>
-                <div className={`flex items-center gap-2 mt-1.5 text-[10px] ${m.direction === "in" ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
-                  <span>{formatDate(m.createdAt)}</span>
-                  {m.intent && <span>· {m.intent}</span>}
-                  {m.confidence && <span>· {(m.confidence * 100).toFixed(0)}%</span>}
-                  {m.status === "processed" && <CheckCircle2 className="w-3 h-3 text-success" />}
-                  {m.status === "pending" && <AlertCircle className="w-3 h-3 text-warning" />}
+        {telegramMessages.length > 0 ? (
+          <div className="bg-secondary/40 rounded-2xl p-4 max-h-[500px] overflow-y-auto space-y-3">
+            {telegramMessages.map(m => (
+              <div key={m.id} className={`flex ${m.direction === "in" ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[75%] ${m.direction === "in" ? "bg-primary text-primary-foreground" : "bg-card border border-border"} rounded-2xl px-4 py-2.5 shadow-soft`}>
+                  <p className="text-sm">{m.text}</p>
+                  <div className={`flex items-center gap-2 mt-1.5 text-[10px] ${m.direction === "in" ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                    <span>{formatDate(m.createdAt)}</span>
+                    {m.intent && <span>· {m.intent}</span>}
+                    {m.confidence && <span>· {(m.confidence * 100).toFixed(0)}%</span>}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-6 rounded-2xl bg-secondary/40 text-center text-sm text-muted-foreground">
+            Nenhuma mensagem processada ainda. Quando o bot estiver conectado, o histórico aparecerá aqui.
+          </div>
+        )}
       </Card>
     </div>
   );
