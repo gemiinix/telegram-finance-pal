@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Bell, User, Lock, Send, Save } from "lucide-react";
+import { Bell, User, Lock, Send, Save, Clock3 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { ensureProfile } from "@/lib/profile";
@@ -13,13 +13,29 @@ type NotificationSettings = {
   bill_reminders_enabled: boolean;
   weekly_telegram_summary_enabled: boolean;
   email_notifications_enabled: boolean;
+  bill_reminder_days_before: number;
+  weekly_summary_day: number;
+  weekly_summary_hour: number;
 };
 
 const defaultNotificationSettings: NotificationSettings = {
   bill_reminders_enabled: true,
   weekly_telegram_summary_enabled: true,
   email_notifications_enabled: false,
+  bill_reminder_days_before: 3,
+  weekly_summary_day: 1,
+  weekly_summary_hour: 9,
 };
+
+const weekDays = [
+  { value: 0, label: "Domingo" },
+  { value: 1, label: "Segunda-feira" },
+  { value: 2, label: "Terça-feira" },
+  { value: 3, label: "Quarta-feira" },
+  { value: 4, label: "Quinta-feira" },
+  { value: 5, label: "Sexta-feira" },
+  { value: 6, label: "Sábado" },
+];
 
 const Settings = () => {
   const [name, setName] = useState("");
@@ -47,23 +63,23 @@ const Settings = () => {
 
         const { data, error } = await supabase
           .from("notification_settings")
-          .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
+          .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled, bill_reminder_days_before, weekly_summary_day, weekly_summary_hour")
           .eq("user_id", userData.user.id)
           .maybeSingle();
 
         if (error) throw error;
 
         if (data) {
-          setNotificationSettings(data as NotificationSettings);
+          setNotificationSettings({ ...defaultNotificationSettings, ...(data as NotificationSettings) });
         } else {
           const { data: created, error: insertError } = await supabase
             .from("notification_settings")
             .insert({ user_id: userData.user.id, ...defaultNotificationSettings, budget_alerts_enabled: false })
-            .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
+            .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled, bill_reminder_days_before, weekly_summary_day, weekly_summary_hour")
             .single();
 
           if (insertError) throw insertError;
-          setNotificationSettings(created as NotificationSettings);
+          setNotificationSettings({ ...defaultNotificationSettings, ...(created as NotificationSettings) });
         }
       } catch (error: any) {
         toast.error(error?.message || "Não foi possível carregar as configurações.");
@@ -77,7 +93,6 @@ const Settings = () => {
 
   const saveProfile = async () => {
     setSaving(true);
-
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
       if (userError) throw userError;
@@ -100,9 +115,8 @@ const Settings = () => {
     }
   };
 
-  const updateNotificationSetting = async (key: keyof NotificationSettings, value: boolean) => {
+  const saveNotificationSettings = async (nextSettings: NotificationSettings, key: string) => {
     const previous = notificationSettings;
-    const nextSettings = { ...notificationSettings, [key]: value };
     setNotificationSettings(nextSettings);
     setSavingNotification(key);
 
@@ -125,6 +139,10 @@ const Settings = () => {
     }
   };
 
+  const updateNotificationSetting = (key: keyof NotificationSettings, value: boolean | number) => {
+    saveNotificationSettings({ ...notificationSettings, [key]: value }, String(key));
+  };
+
   const notificationItems: Array<{ key: keyof NotificationSettings; title: string; desc: string }> = [
     { key: "bill_reminders_enabled", title: "Lembretes de contas e faturas", desc: "Avisos antes do vencimento via Telegram" },
     { key: "weekly_telegram_summary_enabled", title: "Resumo semanal via Telegram", desc: "Resumo financeiro semanal automático" },
@@ -143,14 +161,8 @@ const Settings = () => {
         ) : (
           <>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <Label>Nome</Label>
-                <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1.5" />
-              </div>
-              <div>
-                <Label>E-mail</Label>
-                <Input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" />
-              </div>
+              <div><Label>Nome</Label><Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1.5" /></div>
+              <div><Label>E-mail</Label><Input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" /></div>
               <div>
                 <Label>Moeda</Label>
                 <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
@@ -159,10 +171,7 @@ const Settings = () => {
                   <option value="EUR">EUR</option>
                 </select>
               </div>
-              <div>
-                <Label>Fuso horário</Label>
-                <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} className="mt-1.5" />
-              </div>
+              <div><Label>Fuso horário</Label><Input value={timezone} onChange={(e) => setTimezone(e.target.value)} className="mt-1.5" /></div>
             </div>
             <div className="mt-5 flex justify-end">
               <Button onClick={saveProfile} disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
@@ -176,10 +185,7 @@ const Settings = () => {
       <Card className="p-6 shadow-soft border-border">
         <div className="flex items-center gap-3 mb-5">
           <div className="w-10 h-10 rounded-xl bg-warning-soft text-warning flex items-center justify-center"><Bell className="w-5 h-5" /></div>
-          <div>
-            <h2 className="font-display font-bold text-lg">Notificações</h2>
-            <p className="text-xs text-muted-foreground">Preferências salvas no Supabase.</p>
-          </div>
+          <div><h2 className="font-display font-bold text-lg">Notificações</h2><p className="text-xs text-muted-foreground">Preferências salvas no Supabase.</p></div>
         </div>
         {loading ? (
           <p className="text-sm text-muted-foreground">Carregando notificações...</p>
@@ -187,42 +193,56 @@ const Settings = () => {
           <div className="space-y-4">
             {notificationItems.map((item) => (
               <div key={item.key} className="flex items-center justify-between gap-4 py-2">
-                <div>
-                  <p className="font-medium text-sm">{item.title}</p>
-                  <p className="text-xs text-muted-foreground">{item.desc}</p>
-                </div>
+                <div><p className="font-medium text-sm">{item.title}</p><p className="text-xs text-muted-foreground">{item.desc}</p></div>
                 <div className="flex items-center gap-2">
                   {savingNotification === item.key && <span className="text-[11px] text-muted-foreground">Salvando...</span>}
-                  <Switch
-                    checked={notificationSettings[item.key]}
-                    disabled={Boolean(savingNotification)}
-                    onCheckedChange={(checked) => updateNotificationSetting(item.key, checked)}
-                  />
+                  <Switch checked={Boolean(notificationSettings[item.key])} disabled={Boolean(savingNotification)} onCheckedChange={(checked) => updateNotificationSetting(item.key, checked)} />
                 </div>
               </div>
             ))}
+
+            <div className="border-t border-border pt-4 mt-4">
+              <div className="flex items-center gap-2 mb-3"><Clock3 className="w-4 h-4 text-primary" /><p className="font-medium text-sm">Agendamento</p></div>
+              <div className="grid sm:grid-cols-3 gap-4">
+                <div>
+                  <Label className="text-xs">Avisar vencimentos com</Label>
+                  <select value={notificationSettings.bill_reminder_days_before} onChange={(e) => updateNotificationSetting("bill_reminder_days_before", Number(e.target.value))} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm" disabled={Boolean(savingNotification)}>
+                    <option value={0}>No dia</option>
+                    <option value={1}>1 dia antes</option>
+                    <option value={3}>3 dias antes</option>
+                    <option value={5}>5 dias antes</option>
+                    <option value={7}>7 dias antes</option>
+                    <option value={10}>10 dias antes</option>
+                    <option value={15}>15 dias antes</option>
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-xs">Dia do resumo</Label>
+                  <select value={notificationSettings.weekly_summary_day} onChange={(e) => updateNotificationSetting("weekly_summary_day", Number(e.target.value))} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm" disabled={Boolean(savingNotification)}>
+                    {weekDays.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-xs">Horário do resumo</Label>
+                  <select value={notificationSettings.weekly_summary_hour} onChange={(e) => updateNotificationSetting("weekly_summary_hour", Number(e.target.value))} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm" disabled={Boolean(savingNotification)}>
+                    {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
+                  </select>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground mt-3">No plano Hobby da Vercel, as rotinas automáticas rodam 1 vez ao dia. O horário do resumo será usado quando a rotina estiver compatível com o horário configurado.</p>
+            </div>
           </div>
         )}
       </Card>
 
       <Card className="p-6 shadow-soft border-border">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-10 h-10 rounded-xl bg-telegram-soft text-telegram flex items-center justify-center"><Send className="w-5 h-5" /></div>
-          <h2 className="font-display font-bold text-lg">Telegram</h2>
-        </div>
+        <div className="flex items-center gap-3 mb-5"><div className="w-10 h-10 rounded-xl bg-telegram-soft text-telegram flex items-center justify-center"><Send className="w-5 h-5" /></div><h2 className="font-display font-bold text-lg">Telegram</h2></div>
         <p className="text-sm text-muted-foreground">Configure seu bot na página <a href="/app/telegram" className="text-telegram font-medium hover:underline">Assistente Telegram</a>.</p>
       </Card>
 
       <Card className="p-6 shadow-soft border-border">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-10 h-10 rounded-xl bg-destructive-soft text-destructive flex items-center justify-center"><Lock className="w-5 h-5" /></div>
-          <h2 className="font-display font-bold text-lg">Segurança</h2>
-        </div>
-        <div className="space-y-3">
-          <Button variant="outline">Alterar senha</Button>
-          <Button variant="outline" className="ml-2">Exportar meus dados</Button>
-          <Button variant="outline" className="ml-2 text-destructive border-destructive/40 hover:bg-destructive-soft">Excluir conta</Button>
-        </div>
+        <div className="flex items-center gap-3 mb-5"><div className="w-10 h-10 rounded-xl bg-destructive-soft text-destructive flex items-center justify-center"><Lock className="w-5 h-5" /></div><h2 className="font-display font-bold text-lg">Segurança</h2></div>
+        <div className="space-y-3"><Button variant="outline">Alterar senha</Button><Button variant="outline" className="ml-2">Exportar meus dados</Button><Button variant="outline" className="ml-2 text-destructive border-destructive/40 hover:bg-destructive-soft">Excluir conta</Button></div>
       </Card>
     </div>
   );
