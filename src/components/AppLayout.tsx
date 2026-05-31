@@ -16,9 +16,14 @@ const navItems = [
   { to: "/app/reports", label: "Relatórios", icon: FileBarChart },
 ];
 
+const secondaryNavItems = [
+  { to: "/app/telegram", label: "Assistente Telegram", icon: Send },
+  { to: "/app/settings", label: "Configurações", icon: Settings },
+];
+
 const BrandIcon = () => (
-  <div className="w-8 h-8 rounded-full bg-primary-soft text-primary flex items-center justify-center shadow-sm flex-shrink-0">
-    <Wallet className="w-4 h-4" />
+  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50 to-sky-100 text-primary flex items-center justify-center shadow-sm border border-blue-100/80 flex-shrink-0 soft-hover">
+    <Wallet className="w-7 h-7" />
   </div>
 );
 
@@ -28,8 +33,7 @@ const AppLayout = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
-  const currentPage = [...navItems, { to: "/app/telegram", label: "Assistente Telegram", icon: Send }, { to: "/app/settings", label: "Configurações", icon: Settings }]
-    .find(n => n.to === location.pathname)?.label || "Dashboard";
+  const currentPage = [...navItems, ...secondaryNavItems].find(n => n.to === location.pathname)?.label || "Dashboard";
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -63,39 +67,88 @@ const AppLayout = () => {
   };
 
   if (checkingSession) {
-    return <div className="min-h-screen bg-background flex items-center justify-center"><p className="text-sm text-muted-foreground">Verificando sessão...</p></div>;
+    return <div className="min-h-screen soft-app-bg flex items-center justify-center"><p className="text-sm text-muted-foreground">Verificando sessão...</p></div>;
   }
 
+  const navClass = (isActive: boolean, variant: "primary" | "telegram" = "primary") => {
+    const active = variant === "telegram"
+      ? "bg-gradient-to-r from-sky-50 to-blue-50 text-telegram border border-sky-100 shadow-sm"
+      : "bg-gradient-to-r from-blue-50 to-indigo-50 text-primary border border-blue-100 shadow-sm";
+    return [
+      "nav-item-hover flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold",
+      isActive ? active : "text-muted-foreground border border-transparent hover:bg-white/70 hover:text-foreground hover:shadow-sm",
+    ].join(" ");
+  };
+
   return (
-    <div className="flex min-h-screen bg-background">
-      <aside className="hidden lg:flex w-64 flex-col border-r border-border bg-sidebar fixed inset-y-0">
-        <div className="p-6"><div className="flex items-center gap-2.5"><BrandIcon /><span className="font-display font-bold text-lg leading-tight">Controle Financeiro</span></div></div>
-        <nav className="flex-1 px-3 space-y-1">
-          {navItems.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${isActive ? "bg-primary-soft text-primary" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"}`}>
-              <item.icon className="w-4 h-4" />
-              {item.label}
-            </NavLink>
-          ))}
-          <div className="pt-4 mt-4 border-t border-border">
-            <NavLink to="/app/telegram" className={({ isActive }) => `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${isActive ? "bg-telegram-soft text-telegram" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"}`}>
-              <Send className="w-4 h-4" />
-              Assistente Telegram
-            </NavLink>
-            <NavLink to="/app/settings" className={({ isActive }) => `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${isActive ? "bg-primary-soft text-primary" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"}`}>
-              <Settings className="w-4 h-4" />
-              Configurações
-            </NavLink>
+    <div className="min-h-screen soft-app-bg p-4 lg:p-6">
+      <div className="mx-auto max-w-[1760px] flex gap-6">
+        <aside className="hidden lg:flex w-[292px] shrink-0">
+          <div className="floating-panel w-full min-h-[calc(100vh-48px)] px-5 py-6 flex flex-col">
+            <div className="flex items-center gap-4 mb-8">
+              <BrandIcon />
+              <div>
+                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Controle</span>
+                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Financeiro</span>
+              </div>
+            </div>
+
+            <nav className="flex-1 space-y-2">
+              {navItems.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => navClass(isActive)}>
+                  <item.icon className="w-4.5 h-4.5" />
+                  {item.label}
+                </NavLink>
+              ))}
+
+              <div className="pt-5 mt-5 border-t border-border/80 space-y-2">
+                {secondaryNavItems.map((item) => (
+                  <NavLink key={item.to} to={item.to} className={({ isActive }) => navClass(isActive, item.to.includes("telegram") ? "telegram" : "primary")}>
+                    <item.icon className="w-4.5 h-4.5" />
+                    {item.label}
+                  </NavLink>
+                ))}
+              </div>
+            </nav>
+
+            <div className="pt-6">
+              <div className="glass-card rounded-[24px] p-3.5 soft-hover">
+                <div className="flex items-center gap-3">
+                  <Avatar className="w-14 h-14 rounded-full ring-4 ring-white shadow-sm">
+                    <AvatarFallback className="avatar-premium text-white font-bold rounded-full text-lg">{initials}</AvatarFallback>
+                  </Avatar>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold truncate text-foreground">{profile?.full_name || "Usuário"}</p>
+                    <p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p>
+                  </div>
+                  <button onClick={signOut} title="Sair" className="w-10 h-10 rounded-2xl flex items-center justify-center text-muted-foreground hover:bg-white hover:text-foreground soft-hover">
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-        </nav>
-        <div className="p-3 border-t border-border"><div className="flex items-center gap-3 px-2 py-2"><Avatar className="w-9 h-9 rounded-full"><AvatarFallback className="bg-primary-soft text-primary font-semibold rounded-full">{initials}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><p className="text-sm font-medium truncate">{profile?.full_name || "Usuário"}</p><p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p></div><button onClick={signOut} title="Sair" className="p-1 rounded-full hover:bg-secondary"><LogOut className="w-4 h-4 text-muted-foreground hover:text-foreground" /></button></div></div>
-      </aside>
-      <div className="flex-1 lg:ml-64">
-        <header className="h-16 border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-30 flex items-center justify-between px-6">
-          <div><h1 className="font-display font-bold text-xl">{currentPage}</h1></div>
-          <div className="flex items-center gap-3"><div className="hidden md:flex relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input placeholder="Buscar transações..." className="pl-9 w-64 bg-secondary border-0" /></div><button className="relative w-10 h-10 rounded-full hover:bg-secondary flex items-center justify-center"><Bell className="w-5 h-5 text-muted-foreground" /></button></div>
-        </header>
-        <main className="p-6 animate-fade-in"><Outlet /></main>
+        </aside>
+
+        <div className="flex-1 min-w-0">
+          <header className="floating-panel sticky top-4 z-30 px-5 py-4 mb-6">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display font-extrabold text-xl text-foreground">{currentPage}</h1>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="hidden md:flex relative premium-input rounded-2xl soft-hover">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input placeholder="Buscar transações..." className="pl-10 w-72 bg-transparent border-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0" />
+                </div>
+                <button className="glass-card w-12 h-12 rounded-2xl flex items-center justify-center text-muted-foreground hover:text-foreground soft-hover">
+                  <Bell className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </header>
+          <main className="animate-fade-in pb-6"><Outlet /></main>
+        </div>
       </div>
     </div>
   );
