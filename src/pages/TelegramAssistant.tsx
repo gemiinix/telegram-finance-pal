@@ -162,12 +162,12 @@ const TelegramAssistant = () => {
 
     setTestingNotification(type);
     try {
-      const path = type === "reminders" ? "/api/notifications/reminders" : "/api/notifications/weekly-summary?force=1";
+      const path = type === "reminders" ? "/api/notifications/reminders?test=1" : "/api/notifications/weekly-summary?force=1";
       const response = await fetch(path);
       const payload = await response.json().catch(() => null);
 
       if (!response.ok || payload?.ok === false) throw new Error(payload?.error || "Não foi possível executar o teste.");
-      toast.success(type === "reminders" ? "Teste de lembrete executado." : "Resumo semanal enviado para teste.");
+      toast.success(type === "reminders" ? "Lembrete de teste enviado." : "Resumo semanal enviado para teste.");
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível executar o teste.");
     } finally {
