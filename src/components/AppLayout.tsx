@@ -18,21 +18,21 @@ const navItems = [
 ];
 
 const BrandIcon = () => (
-  <div className="w-10 h-10 rounded-full overflow-hidden shadow-glow flex-shrink-0 bg-gradient-to-br from-emerald-300 via-cyan-400 to-blue-600 p-0.5">
+  <div className="w-8 h-8 rounded-full overflow-hidden shadow-sm flex-shrink-0 bg-gradient-to-br from-emerald-300 via-cyan-400 to-blue-600 p-0.5">
     <div className="w-full h-full rounded-full bg-gradient-to-br from-cyan-300 to-blue-600 relative overflow-hidden flex items-center justify-center">
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_10%,rgba(255,255,255,0.35),transparent_35%)]" />
-      <div className="relative w-7 h-5 bg-white rounded-full shadow-sm">
-        <div className="absolute -bottom-1 left-0 w-3 h-3 bg-white rotate-45 rounded-sm" />
-        <div className="absolute -top-2 left-3 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-[9px] font-black text-white leading-none">$</div>
-        <div className="absolute left-1.5 top-1.5 w-1 h-2 rounded-full bg-blue-800" />
-        <div className="absolute right-2 top-1.5 w-1 h-2 rounded-full bg-blue-800" />
-        <div className="absolute left-3 top-3 w-2.5 h-1.5 border-b-2 border-blue-800 rounded-full" />
-        <div className="absolute right-0.5 top-2 w-2.5 h-2 rounded-full bg-white shadow-sm">
-          <div className="absolute left-1 top-0.5 w-0.5 h-1.5 rounded-full bg-blue-700" />
-          <div className="absolute right-1 top-0.5 w-0.5 h-1.5 rounded-full bg-blue-700" />
+      <div className="relative w-5 h-4 bg-white rounded-full shadow-sm">
+        <div className="absolute -bottom-0.5 left-0 w-2 h-2 bg-white rotate-45 rounded-sm" />
+        <div className="absolute -top-1.5 left-2 w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-200 flex items-center justify-center text-[7px] font-black text-white leading-none">$</div>
+        <div className="absolute left-1 top-1 w-0.5 h-1.5 rounded-full bg-blue-800" />
+        <div className="absolute right-1.5 top-1 w-0.5 h-1.5 rounded-full bg-blue-800" />
+        <div className="absolute left-2 top-2.5 w-2 h-1 border-b-2 border-blue-800 rounded-full" />
+        <div className="absolute right-0 top-1.5 w-2 h-1.5 rounded-full bg-white shadow-sm">
+          <div className="absolute left-0.5 top-0.5 w-0.5 h-1 rounded-full bg-blue-700" />
+          <div className="absolute right-0.5 top-0.5 w-0.5 h-1 rounded-full bg-blue-700" />
         </div>
-        <div className="absolute -bottom-1.5 left-2 h-1 w-4 rotate-[-28deg] rounded-full bg-emerald-400" />
-        <div className="absolute -bottom-1.5 left-5 h-1 w-3 rotate-[35deg] rounded-full bg-emerald-400" />
+        <div className="absolute -bottom-1 left-1.5 h-0.5 w-3 rotate-[-28deg] rounded-full bg-emerald-400" />
+        <div className="absolute -bottom-1 left-4 h-0.5 w-2 rotate-[35deg] rounded-full bg-emerald-400" />
       </div>
     </div>
   </div>
