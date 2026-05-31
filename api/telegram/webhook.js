@@ -24,6 +24,8 @@ const parseAmount = (text) => {
   return Number(match[1].replace(",", "."));
 };
 
+const formatMoney = (value) => `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
+
 const detectType = (text) => {
   const lower = normalize(text);
   if (/\b(recebi|ganhei|caiu|salario|freelance|pix recebido)\b/.test(lower)) return "income";
@@ -184,7 +186,10 @@ const handleStart = async (message) => {
   const code = text.split(" ")[1]?.trim();
 
   if (!code) {
-    await sendTelegramMessage(chatId, "Envie /start seguido do código de vínculo mostrado no sistema.");
+    await sendTelegramMessage(
+      chatId,
+      "👋 Oi! Para conectar seu Telegram ao sistema, envie o comando com o código de vínculo.\n\nExemplo:\n/start FIN-ABC123"
+    );
     return;
   }
 
@@ -197,7 +202,10 @@ const handleStart = async (message) => {
   if (error) throw error;
 
   if (!link) {
-    await sendTelegramMessage(chatId, "Código inválido. Gere um novo código na tela Telegram do sistema.");
+    await sendTelegramMessage(
+      chatId,
+      "😕 Não encontrei esse código de vínculo.\n\nGere um novo código na tela Assistente Telegram do sistema e me envie novamente, combinado?"
+    );
     return;
   }
 
@@ -214,7 +222,10 @@ const handleStart = async (message) => {
 
   if (updateError) throw updateError;
 
-  await sendTelegramMessage(chatId, "✅ Telegram conectado ao seu controle financeiro. Agora envie algo como: gastei 45 no mercado no Santander");
+  await sendTelegramMessage(
+    chatId,
+    "✅ Prontinho! Seu Telegram foi conectado ao controle financeiro.\n\nAgora você pode me mandar algo como:\n💸 gastei 45 no mercado no Santander\n💰 recebi 3200 de salário no Nubank"
+  );
 };
 
 const handleFinancialMessage = async (message) => {
@@ -232,13 +243,19 @@ const handleFinancialMessage = async (message) => {
   if (error) throw error;
 
   if (!link) {
-    await sendTelegramMessage(chatId, "Você ainda não vinculou este Telegram. Gere um código na tela Telegram do sistema e envie /start CODIGO.");
+    await sendTelegramMessage(
+      chatId,
+      "🔐 Ainda não encontrei seu vínculo com o sistema.\n\nAbra a tela Assistente Telegram, gere um código e envie aqui assim:\n/start FIN-ABC123"
+    );
     return;
   }
 
   const amount = parseAmount(text);
   if (!amount || amount <= 0) {
-    await sendTelegramMessage(chatId, "Não consegui identificar o valor. Tente: gastei 45 no mercado no Santander");
+    await sendTelegramMessage(
+      chatId,
+      "🤔 Não consegui identificar o valor dessa movimentação.\n\nMe envie de um jeito parecido com:\n💸 gastei 45 no mercado no Santander\n💰 recebi 3200 de salário no Nubank"
+    );
     return;
   }
 
@@ -248,14 +265,20 @@ const handleFinancialMessage = async (message) => {
   const account = detectAccountFromText(text, accounts);
 
   if (!account) {
-    await sendTelegramMessage(chatId, "Você precisa cadastrar pelo menos uma conta no sistema antes de usar o bot.");
+    await sendTelegramMessage(
+      chatId,
+      "💳 Antes de registrar pelo Telegram, cadastre pelo menos uma conta ou cartão no sistema.\n\nDepois disso eu consigo lançar tudo pra você rapidinho 😊"
+    );
     return;
   }
 
   const category = await getCategory(link.user_id, categoryName, type);
 
   if (!category) {
-    await sendTelegramMessage(chatId, "Você precisa ter pelo menos uma categoria cadastrada no sistema.");
+    await sendTelegramMessage(
+      chatId,
+      "🏷️ Não encontrei nenhuma categoria cadastrada ainda.\n\nCrie pelo menos uma categoria no sistema e tente novamente."
+    );
     return;
   }
 
@@ -276,9 +299,10 @@ const handleFinancialMessage = async (message) => {
 
   await recalculateAccountBalances(link.user_id);
 
+  const title = type === "income" ? "💰 Receita registrada!" : "💸 Despesa registrada!";
   await sendTelegramMessage(
     chatId,
-    `✅ ${type === "income" ? "Receita" : "Despesa"} registrada: R$ ${amount.toFixed(2).replace(".", ",")} • ${category.name} • ${account.name}`
+    `${title}\n\n✅ Prontinho, lancei no sistema.\n\n💵 Valor: ${formatMoney(amount)}\n🏷️ Categoria: ${category.name}\n💳 Conta/cartão: ${account.name}\n📝 Descrição: ${description}`
   );
 };
 
