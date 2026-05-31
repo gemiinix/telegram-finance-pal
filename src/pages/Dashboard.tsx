@@ -106,7 +106,7 @@ const Dashboard = () => {
     <div className="space-y-6 max-w-7xl">
       <Link to="/app/telegram" className="block">
         <div className="rounded-2xl gradient-telegram p-5 text-telegram-foreground flex items-center gap-4 shadow-card hover:shadow-elevated transition-all">
-          <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
+          <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center backdrop-blur-sm">
             <Send className="w-5 h-5" />
           </div>
           <div className="flex-1">
@@ -123,7 +123,7 @@ const Dashboard = () => {
         {cards.map((card) => (
           <Card key={card.label} className="p-5 shadow-soft border-border">
             <div className="flex items-start justify-between mb-3">
-              <div className={`w-10 h-10 rounded-xl bg-${card.color}-soft flex items-center justify-center`}>
+              <div className={`w-10 h-10 rounded-full bg-${card.color}-soft flex items-center justify-center`}>
                 <card.icon className={`w-5 h-5 text-${card.color}`} />
               </div>
               <Badge variant="secondary" className="font-medium text-xs">{card.trend}</Badge>
@@ -194,7 +194,7 @@ const Dashboard = () => {
       <div className="grid lg:grid-cols-3 gap-4">
         <Card className="p-6 shadow-soft border-border">
           <div className="flex items-center gap-2 mb-4">
-            <div className="w-9 h-9 rounded-lg bg-warning-soft flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-warning-soft flex items-center justify-center">
               <AlertTriangle className="w-4 h-4 text-warning" />
             </div>
             <h3 className="font-display font-bold">Alertas</h3>
@@ -215,7 +215,7 @@ const Dashboard = () => {
                 const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
                 return (
                   <div key={transaction.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-secondary transition-colors">
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-lg" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>
                       {category?.icon || "📌"}
                     </div>
                     <div className="flex-1 min-w-0">
