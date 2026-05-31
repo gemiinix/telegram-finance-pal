@@ -180,16 +180,16 @@ const TelegramAssistant = () => {
       <Card className="p-6 gradient-telegram text-telegram-foreground border-0 shadow-elevated overflow-hidden relative">
         <div className="absolute -right-8 -top-8 w-40 h-40 bg-white/10 rounded-full" />
         <div className="absolute -right-16 -bottom-16 w-56 h-56 bg-white/5 rounded-full" />
-        <div className="relative flex items-center gap-4">
+        <div className="relative grid gap-4 md:grid-cols-[auto_1fr_auto] md:items-center">
           <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center"><Send className="w-7 h-7" /></div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <h2 className="font-display text-2xl font-bold">Assistente Telegram</h2>
               <Badge className={`${connected ? "bg-success text-success-foreground" : "bg-warning text-warning-foreground"} border-0 gap-1`}><span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-soft" /> {connectedLabel}</Badge>
             </div>
             <p className="text-sm opacity-90">Conecte seu bot para registrar transações por mensagem.</p>
           </div>
-          <Button variant="secondary" onClick={loadLink} disabled={loading}><RefreshCw className="w-4 h-4 mr-1.5" /> Atualizar status</Button>
+          <Button variant="secondary" onClick={loadLink} disabled={loading} className="w-full md:w-auto justify-center whitespace-nowrap self-start md:self-center"><RefreshCw className="w-4 h-4 mr-1.5" /> Atualizar status</Button>
         </div>
       </Card>
 
@@ -224,20 +224,11 @@ const TelegramAssistant = () => {
       </div>
 
       <Card className="p-6 shadow-soft border-border">
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <div><h3 className="font-display font-bold text-lg">Testes de notificação</h3><p className="text-xs text-muted-foreground">Execute testes reais pelo Telegram sem abrir URLs manualmente.</p></div>
-          <Badge variant="outline">{connected ? "Telegram conectado" : "Conecte primeiro"}</Badge>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("reminders")}><BellRing className="w-4 h-4 mr-2" /> {testingNotification === "reminders" ? "Testando..." : "Testar lembretes"}</Button>
-          <Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("weekly-summary")}><CalendarClock className="w-4 h-4 mr-2" /> {testingNotification === "weekly-summary" ? "Enviando..." : "Enviar resumo agora"}</Button>
-        </div>
+        <div className="flex items-center justify-between gap-4 mb-4"><div><h3 className="font-display font-bold text-lg">Testes de notificação</h3><p className="text-xs text-muted-foreground">Execute testes reais pelo Telegram sem abrir URLs manualmente.</p></div><Badge variant="outline">{connected ? "Telegram conectado" : "Conecte primeiro"}</Badge></div>
+        <div className="grid sm:grid-cols-2 gap-3"><Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("reminders")}><BellRing className="w-4 h-4 mr-2" /> {testingNotification === "reminders" ? "Testando..." : "Testar lembretes"}</Button><Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("weekly-summary")}><CalendarClock className="w-4 h-4 mr-2" /> {testingNotification === "weekly-summary" ? "Enviando..." : "Enviar resumo agora"}</Button></div>
       </Card>
 
-      <Card className="p-6 shadow-soft border-border">
-        <div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold text-lg">Próximo teste</h3><p className="text-xs text-muted-foreground">Depois de configurar o webhook, envie uma mensagem real ao bot.</p></div><Badge variant="outline">Telegram real</Badge></div>
-        <div className="p-6 rounded-2xl bg-secondary/40 text-sm text-muted-foreground">Exemplo: <code className="bg-card px-2 py-1 rounded text-xs">gastei 45 no mercado</code>. Se estiver vinculado, a transação aparecerá em Transações com origem Telegram.</div>
-      </Card>
+      <Card className="p-6 shadow-soft border-border"><div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold text-lg">Próximo teste</h3><p className="text-xs text-muted-foreground">Depois de configurar o webhook, envie uma mensagem real ao bot.</p></div><Badge variant="outline">Telegram real</Badge></div><div className="p-6 rounded-2xl bg-secondary/40 text-sm text-muted-foreground">Exemplo: <code className="bg-card px-2 py-1 rounded text-xs">gastei 45 no mercado</code>. Se estiver vinculado, a transação aparecerá em Transações com origem Telegram.</div></Card>
     </div>
   );
 };
