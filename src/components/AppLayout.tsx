@@ -17,6 +17,27 @@ const navItems = [
   { to: "/app/reports", label: "Relatórios", icon: FileBarChart },
 ];
 
+const BrandIcon = () => (
+  <div className="w-10 h-10 rounded-full overflow-hidden shadow-glow flex-shrink-0 bg-gradient-to-br from-emerald-300 via-cyan-400 to-blue-600 p-0.5">
+    <div className="w-full h-full rounded-full bg-gradient-to-br from-cyan-300 to-blue-600 relative overflow-hidden flex items-center justify-center">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_10%,rgba(255,255,255,0.35),transparent_35%)]" />
+      <div className="relative w-7 h-5 bg-white rounded-full shadow-sm">
+        <div className="absolute -bottom-1 left-0 w-3 h-3 bg-white rotate-45 rounded-sm" />
+        <div className="absolute -top-2 left-3 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-[9px] font-black text-white leading-none">$</div>
+        <div className="absolute left-1.5 top-1.5 w-1 h-2 rounded-full bg-blue-800" />
+        <div className="absolute right-2 top-1.5 w-1 h-2 rounded-full bg-blue-800" />
+        <div className="absolute left-3 top-3 w-2.5 h-1.5 border-b-2 border-blue-800 rounded-full" />
+        <div className="absolute right-0.5 top-2 w-2.5 h-2 rounded-full bg-white shadow-sm">
+          <div className="absolute left-1 top-0.5 w-0.5 h-1.5 rounded-full bg-blue-700" />
+          <div className="absolute right-1 top-0.5 w-0.5 h-1.5 rounded-full bg-blue-700" />
+        </div>
+        <div className="absolute -bottom-1.5 left-2 h-1 w-4 rotate-[-28deg] rounded-full bg-emerald-400" />
+        <div className="absolute -bottom-1.5 left-5 h-1 w-3 rotate-[35deg] rounded-full bg-emerald-400" />
+      </div>
+    </div>
+  </div>
+);
+
 const AppLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -77,11 +98,9 @@ const AppLayout = () => {
     <div className="flex min-h-screen bg-background">
       <aside className="hidden lg:flex w-64 flex-col border-r border-border bg-sidebar fixed inset-y-0">
         <div className="p-6">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-full gradient-primary flex items-center justify-center shadow-glow">
-              <PiggyBank className="w-5 h-5 text-primary-foreground" />
-            </div>
-            <span className="font-display font-bold text-lg">Controle Financeiro</span>
+          <div className="flex items-center gap-2.5">
+            <BrandIcon />
+            <span className="font-display font-bold text-lg leading-tight">Controle Financeiro</span>
           </div>
         </div>
         <nav className="flex-1 px-3 space-y-1">
