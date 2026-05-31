@@ -14,6 +14,7 @@ const addDays = (isoDate, days) => {
   return date.toISOString().slice(0, 10);
 };
 const formatDate = (isoDate) => new Date(`${isoDate}T12:00:00`).toLocaleDateString("pt-BR");
+const formatMonth = (isoDate) => new Date(`${isoDate}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const formatMoney = (value) => `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
 
 const sendTelegramMessage = async (chatId, text) => {
@@ -27,25 +28,78 @@ const sendTelegramMessage = async (chatId, text) => {
   if (!response.ok || payload?.ok === false) throw new Error(payload?.description || "Telegram sendMessage failed");
 };
 
-const groupByUser = (transactions) => {
+const getDueDateFromInvoiceMonth = (invoiceMonthIso, dueDay) => {
+  if (!invoiceMonthIso || !dueDay) return null;
+  const date = new Date(`${invoiceMonthIso}T12:00:00`);
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const day = Math.min(Number(dueDay), lastDay);
+  return new Date(date.getFullYear(), date.getMonth(), day, 12, 0, 0).toISOString().slice(0, 10);
+};
+
+const groupByUser = (items) => {
   const map = new Map();
-  transactions.forEach((transaction) => {
-    const list = map.get(transaction.user_id) || [];
-    list.push(transaction);
-    map.set(transaction.user_id, list);
+  items.forEach((item) => {
+    const list = map.get(item.user_id) || [];
+    list.push(item);
+    map.set(item.user_id, list);
   });
   return map;
 };
 
-const buildReminderMessage = (transactions, targetDate) => {
-  const total = transactions.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-  const lines = transactions
-    .slice(0, 10)
+const buildReminderMessage = ({ transactions, invoices, targetDate }) => {
+  const transactionTotal = transactions.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  const invoiceTotal = invoices.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0);
+  const total = transactionTotal + invoiceTotal;
+
+  const transactionLines = transactions
+    .slice(0, 6)
     .map((transaction) => `• ${transaction.description || "Lançamento"} — ${formatMoney(transaction.amount)}`)
     .join("\n");
-  const extra = transactions.length > 10 ? `\n• +${transactions.length - 10} outros lançamentos` : "";
 
-  return `🔔 Lembrete financeiro\n\nVocê tem ${transactions.length} pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${lines}${extra}\n\n💳 Total previsto: ${formatMoney(total)}\n\nQuando pagar, marque como pago no sistema para manter seus saldos atualizados. ✅`;
+  const invoiceLines = invoices
+    .slice(0, 6)
+    .map((invoice) => `• Fatura ${invoice.account_name} (${formatMonth(invoice.invoice_month)}) — ${formatMoney(invoice.total)}`)
+    .join("\n");
+
+  const sections = [];
+  if (invoiceLines) sections.push(`💳 Faturas de cartão\n${invoiceLines}`);
+  if (transactionLines) sections.push(`🧾 Outros vencimentos\n${transactionLines}`);
+
+  const hiddenCount = Math.max(0, transactions.length - 6) + Math.max(0, invoices.length - 6);
+  const extra = hiddenCount > 0 ? `\n\n• +${hiddenCount} outros itens` : "";
+
+  return `🔔 Lembrete financeiro\n\nVocê tem pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${sections.join("\n\n")}${extra}\n\n💰 Total previsto: ${formatMoney(total)}\n\nQuando pagar, marque como pago no sistema para manter seus saldos atualizados. ✅`;
+};
+
+const buildInvoiceItems = (transactions, accounts, targetDates) => {
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const groups = new Map();
+
+  transactions.forEach((transaction) => {
+    const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
+    if (!account || account.type !== "credit") return;
+
+    const invoiceMonth = transaction.invoice_month || `${transaction.transaction_date.slice(0, 7)}-01`;
+    const computedDueDate = transaction.due_date || getDueDateFromInvoiceMonth(invoiceMonth, account.payment_due_day);
+    if (!computedDueDate || !targetDates.includes(computedDueDate)) return;
+
+    const key = `${transaction.user_id}_${account.id}_${invoiceMonth}_${computedDueDate}`;
+    const current = groups.get(key) || {
+      user_id: transaction.user_id,
+      account_id: account.id,
+      account_name: account.name,
+      invoice_month: invoiceMonth,
+      due_date: computedDueDate,
+      total: 0,
+      count: 0,
+    };
+
+    current.total += Number(transaction.amount || 0);
+    current.count += 1;
+    groups.set(key, current);
+  });
+
+  return Array.from(groups.values());
 };
 
 export default async function handler(req, res) {
@@ -82,9 +136,9 @@ export default async function handler(req, res) {
 
     const targetDates = [...new Set(enabledSettings.map((setting) => addDays(today, Number(setting.bill_reminder_days_before || 0))))];
 
-    const { data: transactions, error: transactionsError } = await supabase
+    const { data: regularTransactions, error: transactionsError } = await supabase
       .from("transactions")
-      .select("id, user_id, description, amount, due_date, paid")
+      .select("id, user_id, account_id, description, amount, due_date, paid")
       .eq("type", "expense")
       .eq("paid", false)
       .not("due_date", "is", null)
@@ -92,14 +146,37 @@ export default async function handler(req, res) {
 
     if (transactionsError) throw transactionsError;
 
-    const byUser = groupByUser(transactions || []);
+    const { data: accounts, error: accountsError } = await supabase
+      .from("accounts")
+      .select("id, user_id, name, type, payment_due_day")
+      .eq("type", "credit");
+
+    if (accountsError) throw accountsError;
+
+    const { data: creditTransactions, error: creditTransactionsError } = await supabase
+      .from("transactions")
+      .select("id, user_id, account_id, description, amount, transaction_date, due_date, invoice_month, paid")
+      .eq("type", "expense")
+      .eq("paid", false)
+      .not("account_id", "is", null);
+
+    if (creditTransactionsError) throw creditTransactionsError;
+
+    const creditAccountIds = new Set((accounts || []).map((account) => account.id));
+    const regularWithoutCreditInvoices = (regularTransactions || []).filter((transaction) => !creditAccountIds.has(transaction.account_id));
+    const invoiceItems = buildInvoiceItems(creditTransactions || [], accounts || [], targetDates);
+
+    const byUserTransactions = groupByUser(regularWithoutCreditInvoices);
+    const byUserInvoices = groupByUser(invoiceItems);
     let sent = 0;
     const failures = [];
 
     for (const setting of enabledSettings) {
       const targetDate = addDays(today, Number(setting.bill_reminder_days_before || 0));
-      const userTransactions = (byUser.get(setting.user_id) || []).filter((transaction) => transaction.due_date === targetDate);
-      if (userTransactions.length === 0) continue;
+      const transactions = (byUserTransactions.get(setting.user_id) || []).filter((transaction) => transaction.due_date === targetDate);
+      const invoices = (byUserInvoices.get(setting.user_id) || []).filter((invoice) => invoice.due_date === targetDate);
+
+      if (transactions.length === 0 && invoices.length === 0) continue;
 
       const { data: link, error: linkError } = await supabase
         .from("telegram_links")
@@ -117,14 +194,22 @@ export default async function handler(req, res) {
       if (!link?.telegram_user_id) continue;
 
       try {
-        await sendTelegramMessage(link.telegram_user_id, buildReminderMessage(userTransactions, targetDate));
+        await sendTelegramMessage(link.telegram_user_id, buildReminderMessage({ transactions, invoices, targetDate }));
         sent += 1;
       } catch (error) {
         failures.push({ user_id: setting.user_id, error: error?.message || "Telegram error" });
       }
     }
 
-    return res.status(200).json({ ok: true, sent, users_checked: enabledSettings.length, failures });
+    return res.status(200).json({
+      ok: true,
+      sent,
+      users_checked: enabledSettings.length,
+      regular_items_found: regularWithoutCreditInvoices.length,
+      invoice_items_found: invoiceItems.length,
+      target_dates: targetDates,
+      failures,
+    });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ ok: false, error: error?.message || "Unknown error" });
