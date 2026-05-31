@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowUpRight, ArrowDownRight, Wallet, TrendingUp, AlertTriangle, Send } from "lucide-react";
+import { ArrowUpRight, ArrowDownRight, Wallet, TrendingUp, AlertTriangle, Send, CheckCircle2, Clock } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from "recharts";
@@ -18,6 +18,7 @@ type TransactionRow = {
   source: string | null;
   account_id: string | null;
   category_id: string | null;
+  paid: boolean | null;
 };
 
 const formatDate = (date: string) => new Date(date).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
@@ -45,7 +46,7 @@ const Dashboard = () => {
       const [accountsResult, categoriesResult, transactionsResult] = await Promise.all([
         supabase.from("accounts").select("id, name, current_balance").eq("user_id", userId),
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
-        supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
+        supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
       ]);
 
       if (accountsResult.error) setMessage(accountsResult.error.message);
@@ -73,7 +74,9 @@ const Dashboard = () => {
   const totalBalance = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const monthIncome = currentMonthTransactions.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const monthExpense = currentMonthTransactions.filter((transaction) => transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const result = monthIncome - monthExpense;
+  const paidExpense = currentMonthTransactions.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const pendingExpense = currentMonthTransactions.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const result = monthIncome - paidExpense;
   const hasTransactions = transactions.length > 0;
   const hasAccounts = accounts.length > 0;
 
@@ -98,8 +101,8 @@ const Dashboard = () => {
   const cards = [
     { label: "Saldo total", value: formatCurrency(totalBalance), icon: Wallet, color: "primary", trend: hasAccounts ? "Atual" : "Sem contas" },
     { label: "Receitas do mês", value: formatCurrency(monthIncome), icon: ArrowUpRight, color: "success", trend: hasTransactions ? "Atual" : "Sem dados" },
-    { label: "Despesas do mês", value: formatCurrency(monthExpense), icon: ArrowDownRight, color: "destructive", trend: hasTransactions ? "Atual" : "Sem dados" },
-    { label: "Resultado", value: formatCurrency(result), icon: TrendingUp, color: result >= 0 ? "success" : "destructive", trend: hasTransactions ? (result >= 0 ? "Positivo" : "Negativo") : "Sem dados" },
+    { label: "Despesas pagas", value: formatCurrency(paidExpense), icon: CheckCircle2, color: "success", trend: hasTransactions ? "Pago" : "Sem dados" },
+    { label: "Despesas pendentes", value: formatCurrency(pendingExpense), icon: Clock, color: "warning", trend: hasTransactions ? "Pendente" : "Sem dados" },
   ];
 
   return (
@@ -139,8 +142,9 @@ const Dashboard = () => {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="font-display font-bold">Saldo atual</h3>
-              <p className="text-xs text-muted-foreground">Baseado nas contas cadastradas</p>
+              <p className="text-xs text-muted-foreground">Resultado considera receitas menos despesas pagas. Pendências ficam separadas.</p>
             </div>
+            <Badge variant="outline">Resultado: {formatCurrency(result)}</Badge>
           </div>
           {hasAccounts ? (
             <ResponsiveContainer width="100%" height={240}>
@@ -200,7 +204,7 @@ const Dashboard = () => {
             <h3 className="font-display font-bold">Alertas</h3>
           </div>
           <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">
-            Nenhum alerta por enquanto. Os alertas aparecerão quando houver orçamentos, metas ou movimentações reais.
+            Você tem {formatCurrency(pendingExpense)} em despesas pendentes neste mês.
           </div>
         </Card>
 
@@ -224,6 +228,7 @@ const Dashboard = () => {
                         <span>{category?.name || "Sem categoria"}</span>
                         <span>·</span>
                         <span>{formatDate(transaction.transaction_date)}</span>
+                        <Badge variant="outline" className={`h-4 px-1.5 text-[10px] ${transaction.paid ? "border-success text-success" : "border-warning text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</Badge>
                         {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />TG</Badge>}
                       </div>
                     </div>
