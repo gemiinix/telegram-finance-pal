@@ -14,8 +14,6 @@ import Transactions from "./pages/Transactions";
 import Categories from "./pages/Categories";
 import Accounts from "./pages/Accounts";
 import Invoices from "./pages/Invoices";
-import Goals from "./pages/Goals";
-import Budgets from "./pages/Budgets";
 import Reports from "./pages/Reports";
 import TelegramAssistant from "./pages/TelegramAssistant";
 import Settings from "./pages/Settings";
@@ -40,8 +38,6 @@ const App = () => (
             <Route path="categories" element={<Categories />} />
             <Route path="accounts" element={<Accounts />} />
             <Route path="invoices" element={<Invoices />} />
-            <Route path="goals" element={<Goals />} />
-            <Route path="budgets" element={<Budgets />} />
             <Route path="reports" element={<Reports />} />
             <Route path="telegram" element={<TelegramAssistant />} />
             <Route path="settings" element={<Settings />} />
