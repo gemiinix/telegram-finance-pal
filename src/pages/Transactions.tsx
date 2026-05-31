@@ -38,6 +38,7 @@ const Transactions = () => {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [txType, setTxType] = useState<"income" | "expense">("expense");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -62,6 +63,7 @@ const Transactions = () => {
 
   const resetForm = () => {
     setEditingId(null);
+    setEditOpen(false);
     setTxType("expense");
     setDescription("");
     setAmount("");
@@ -206,7 +208,7 @@ const Transactions = () => {
     setAccountId(transaction.account_id || "");
     setCategoryId(transaction.category_id || "");
     setMessage("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setEditOpen(true);
   };
 
   const saveTransaction = async (event?: FormEvent) => {
@@ -300,62 +302,81 @@ const Transactions = () => {
     }
   };
 
+  const transactionForm = (
+    <form onSubmit={saveTransaction} className="grid md:grid-cols-6 gap-4 items-end">
+      <div>
+        <Label>Tipo</Label>
+        <select value={txType} onChange={(event) => setTxType(event.target.value as "income" | "expense")} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+          <option value="expense">Despesa</option>
+          <option value="income">Receita</option>
+        </select>
+      </div>
+      <div className="md:col-span-2">
+        <Label>Descrição</Label>
+        <Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Ex: Mercado" className="mt-1.5" />
+      </div>
+      <div>
+        <Label>Valor</Label>
+        <Input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0,00" className="mt-1.5" />
+      </div>
+      <div>
+        <Label>Data</Label>
+        <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1.5" />
+      </div>
+      <div>
+        <Label>Conta</Label>
+        <select value={accountId} onChange={(event) => setAccountId(event.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+          <option value="">Selecione</option>
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
+      </div>
+      <div className="md:col-span-2">
+        <Label>Categoria</Label>
+        <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+          <option value="">Selecione</option>
+          {filteredCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+        </select>
+      </div>
+      {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
+      <div className="md:col-span-6 flex justify-end gap-2">
+        {editingId && <Button type="button" variant="outline" onClick={resetForm}>Cancelar</Button>}
+        <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
+          {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar transação"}
+        </Button>
+      </div>
+    </form>
+  );
+
   return (
     <div className="space-y-5 max-w-7xl">
-      <Card className="p-5 shadow-soft border-border">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Plus className="w-4 h-4 text-primary" />
-            <h2 className="font-display font-bold text-lg">{editingId ? "Editar transação" : "Nova transação"}</h2>
-          </div>
-          {editingId && (
-            <Button type="button" variant="outline" onClick={resetForm}>
-              <X className="w-4 h-4 mr-1" /> Cancelar edição
-            </Button>
-          )}
+      {editOpen && editingId && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center p-4 pt-20">
+          <Card className="w-full max-w-5xl p-5 shadow-elevated border-border bg-card">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-primary" />
+                <h2 className="font-display font-bold text-lg">Editar transação</h2>
+              </div>
+              <button type="button" onClick={resetForm} className="w-9 h-9 rounded-full hover:bg-secondary flex items-center justify-center" title="Fechar edição">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {transactionForm}
+          </Card>
         </div>
+      )}
 
-        <form onSubmit={saveTransaction} className="grid md:grid-cols-6 gap-4 items-end">
-          <div>
-            <Label>Tipo</Label>
-            <select value={txType} onChange={(event) => setTxType(event.target.value as "income" | "expense")} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
-              <option value="expense">Despesa</option>
-              <option value="income">Receita</option>
-            </select>
+      <Card className="p-5 shadow-soft border-border">
+        <div className="mb-4 flex items-center gap-2">
+          <Plus className="w-4 h-4 text-primary" />
+          <h2 className="font-display font-bold text-lg">Nova transação</h2>
+        </div>
+        {!editingId && transactionForm}
+        {editingId && !editOpen && (
+          <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">
+            Há uma transação em edição. Use a janela aberta ou clique em cancelar.
           </div>
-          <div className="md:col-span-2">
-            <Label>Descrição</Label>
-            <Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Ex: Mercado" className="mt-1.5" />
-          </div>
-          <div>
-            <Label>Valor</Label>
-            <Input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0,00" className="mt-1.5" />
-          </div>
-          <div>
-            <Label>Data</Label>
-            <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1.5" />
-          </div>
-          <div>
-            <Label>Conta</Label>
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
-              <option value="">Selecione</option>
-              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </select>
-          </div>
-          <div className="md:col-span-2">
-            <Label>Categoria</Label>
-            <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
-              <option value="">Selecione</option>
-              {filteredCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
-          </div>
-          {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
-          <div className="md:col-span-6 flex justify-end">
-            <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
-              {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar transação"}
-            </Button>
-          </div>
-        </form>
+        )}
       </Card>
 
       <div className="flex flex-wrap items-center gap-3 justify-between">
