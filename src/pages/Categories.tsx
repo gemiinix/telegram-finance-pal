@@ -223,14 +223,14 @@ const Categories = () => {
             return (
               <Card key={category.id} className="p-4 shadow-soft border-border hover:shadow-card transition-all">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center text-xl" style={{ backgroundColor: `${category.color || "#64748b"}20` }}>
+                  <div className="w-12 h-12 rounded-full flex items-center justify-center text-xl" style={{ backgroundColor: `${category.color || "#64748b"}20` }}>
                     {category.icon || "📌"}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold truncate">{category.name}</p>
                     <p className="text-xs text-muted-foreground">{typeLabels[category.type]}</p>
                   </div>
-                  <button onClick={() => deleteCategory(category)} className="p-2 hover:bg-destructive-soft rounded-lg" title="Excluir categoria">
+                  <button onClick={() => deleteCategory(category)} className="p-2 hover:bg-destructive-soft rounded-full" title="Excluir categoria">
                     <Trash2 className="w-3.5 h-3.5 text-destructive" />
                   </button>
                 </div>
