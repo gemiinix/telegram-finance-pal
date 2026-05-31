@@ -81,11 +81,11 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   if (logoUrl && !failed) {
     return (
-      <div className="w-9 h-9 rounded-lg border border-border overflow-hidden bg-white flex-shrink-0 shadow-sm">
+      <div className="w-9 h-9 rounded-full border border-border overflow-hidden bg-white flex-shrink-0 shadow-sm">
         <img
           src={logoUrl}
           alt={`Logo ${detected?.label || account.name}`}
-          className="w-full h-full object-cover rounded-lg"
+          className="w-full h-full object-cover rounded-full"
           onError={() => setFailed(true)}
         />
       </div>
@@ -94,7 +94,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   if (detected) {
     return (
-      <div className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: rgba(color, 0.12), color }}>
+      <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: rgba(color, 0.12), color }}>
         {getInitials(detected.label)}
       </div>
     );
@@ -102,7 +102,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   const Icon = iconMap[account.type] || Wallet;
   return (
-    <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: rgba(color, 0.12) }}>
+    <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: rgba(color, 0.12) }}>
       <Icon className="w-4 h-4" style={{ color }} />
     </div>
   );
@@ -360,8 +360,8 @@ const Accounts = () => {
             </div>
             {detectedBank && (
               <div className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm overflow-hidden">
-                <div className="w-7 h-7 rounded-lg overflow-hidden bg-white border border-border flex-shrink-0">
-                  <img src={detectedPreviewUrl} alt={detectedBank.label} className="w-full h-full object-cover rounded-lg" />
+                <div className="w-7 h-7 rounded-full overflow-hidden bg-white border border-border flex-shrink-0">
+                  <img src={detectedPreviewUrl} alt={detectedBank.label} className="w-full h-full object-cover rounded-full" />
                 </div>
                 <span className="font-medium">{detectedBank.label}</span>
               </div>
