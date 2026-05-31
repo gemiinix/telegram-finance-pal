@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Send } from "lucide-react";
+import { Search, Plus, Send, Pencil, Trash2, X } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
 import { toast } from "sonner";
 
-type AccountRow = { id: string; name: string; current_balance: number | null };
+type AccountRow = { id: string; name: string; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = {
   id: string;
@@ -25,6 +26,9 @@ type TransactionRow = {
 
 const today = new Date().toISOString().slice(0, 10);
 
+const toNumber = (value: string) => Number(value.replace(".", "").replace(",", "."));
+const toInputAmount = (value: number) => String(value || 0).replace(".", ",");
+
 const Transactions = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
@@ -33,6 +37,7 @@ const Transactions = () => {
   const [saving, setSaving] = useState(false);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram">("all");
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [txType, setTxType] = useState<"income" | "expense">("expense");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -55,6 +60,53 @@ const Transactions = () => {
     return true;
   });
 
+  const resetForm = () => {
+    setEditingId(null);
+    setTxType("expense");
+    setDescription("");
+    setAmount("");
+    setDate(today);
+    setMessage("");
+
+    if (accounts[0]) setAccountId(accounts[0].id);
+    const firstExpenseCategory = categories.find((category) => category.type === "expense" || category.type === "both");
+    if (firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
+  };
+
+  const recalculateAccountBalances = async (userId: string) => {
+    const [accountsResult, transactionsResult] = await Promise.all([
+      supabase.from("accounts").select("id, initial_balance").eq("user_id", userId),
+      supabase
+        .from("transactions")
+        .select("id, type, amount, account_id")
+        .eq("user_id", userId)
+        .in("type", ["income", "expense"]),
+    ]);
+
+    if (accountsResult.error) throw accountsResult.error;
+    if (transactionsResult.error) throw transactionsResult.error;
+
+    const accountRows = (accountsResult.data || []) as Array<{ id: string; initial_balance: number | null }>;
+    const transactionRows = (transactionsResult.data || []) as Array<{ type: "income" | "expense"; amount: number; account_id: string | null }>;
+
+    await Promise.all(
+      accountRows.map((account) => {
+        const movementTotal = transactionRows
+          .filter((transaction) => transaction.account_id === account.id)
+          .reduce((sum, transaction) => {
+            const value = Number(transaction.amount || 0);
+            return transaction.type === "income" ? sum + value : sum - value;
+          }, 0);
+
+        return supabase
+          .from("accounts")
+          .update({ current_balance: Number(account.initial_balance || 0) + movementTotal })
+          .eq("id", account.id)
+          .eq("user_id", userId);
+      })
+    );
+  };
+
   const loadData = async () => {
     setLoading(true);
     setMessage("");
@@ -70,7 +122,7 @@ const Transactions = () => {
 
     const accountsResult = await supabase
       .from("accounts")
-      .select("id, name, current_balance")
+      .select("id, name, initial_balance, current_balance")
       .eq("user_id", userId)
       .order("created_at", { ascending: true });
 
@@ -140,74 +192,130 @@ const Transactions = () => {
     }
   }, [txType, filteredCategories, categoryId]);
 
-  const saveTransaction = async () => {
+  const startEdit = (transaction: TransactionRow) => {
+    if (transaction.type === "transfer") {
+      setMessage("Transferências ainda não podem ser editadas nesta tela.");
+      return;
+    }
+
+    setEditingId(transaction.id);
+    setTxType(transaction.type);
+    setDescription(transaction.description);
+    setAmount(toInputAmount(Number(transaction.amount)));
+    setDate(transaction.transaction_date);
+    setAccountId(transaction.account_id || "");
+    setCategoryId(transaction.category_id || "");
+    setMessage("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const saveTransaction = async (event?: FormEvent) => {
+    event?.preventDefault();
     setMessage("");
 
     if (!description.trim()) return setMessage("Informe a descrição.");
     if (!accountId) return setMessage("Cadastre ou selecione uma conta.");
     if (!categoryId) return setMessage("Cadastre ou selecione uma categoria.");
 
-    const numericAmount = Number(amount.replace(",", "."));
+    const numericAmount = toNumber(amount);
     if (!numericAmount || Number.isNaN(numericAmount) || numericAmount <= 0) {
       return setMessage("Informe um valor maior que zero.");
     }
 
     setSaving(true);
-    const { data: userData } = await supabase.auth.getUser();
 
-    if (!userData.user) {
-      setMessage("Faça login novamente para salvar a transação.");
-      setSaving(false);
-      return;
-    }
+    try {
+      const { data: userData } = await supabase.auth.getUser();
 
-    const { error: txError } = await supabase.from("transactions").insert({
-      user_id: userData.user.id,
-      account_id: accountId,
-      category_id: categoryId,
-      type: txType,
-      amount: numericAmount,
-      description: description.trim(),
-      transaction_date: date,
-      source: "manual",
-    });
+      if (!userData.user) {
+        throw new Error("Faça login novamente para salvar a transação.");
+      }
 
-    if (txError) {
-      setMessage(txError.message);
-      toast.error(txError.message);
-      setSaving(false);
-      return;
-    }
+      const payload = {
+        account_id: accountId,
+        category_id: categoryId,
+        type: txType,
+        amount: numericAmount,
+        description: description.trim(),
+        transaction_date: date,
+        source: "manual",
+      };
 
-    const account = accounts.find((item) => item.id === accountId);
-    const currentBalance = Number(account?.current_balance || 0);
-    const newBalance = txType === "income" ? currentBalance + numericAmount : currentBalance - numericAmount;
+      if (editingId) {
+        const { error } = await supabase
+          .from("transactions")
+          .update(payload)
+          .eq("id", editingId)
+          .eq("user_id", userData.user.id);
 
-    const { error: balanceError } = await supabase.from("accounts").update({ current_balance: newBalance }).eq("id", accountId);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("transactions").insert({
+          user_id: userData.user.id,
+          ...payload,
+        });
 
-    if (balanceError) {
-      setMessage(balanceError.message);
-      toast.error(balanceError.message);
-    } else {
-      toast.success("Transação salva com sucesso!");
-      setDescription("");
-      setAmount("");
-      setDate(today);
+        if (error) throw error;
+      }
+
+      await recalculateAccountBalances(userData.user.id);
+      toast.success(editingId ? "Transação atualizada com sucesso!" : "Transação salva com sucesso!");
+      resetForm();
       await loadData();
+    } catch (error: any) {
+      const text = error?.message || "Não foi possível salvar a transação.";
+      setMessage(text);
+      toast.error(text);
+    } finally {
+      setSaving(false);
     }
+  };
 
-    setSaving(false);
+  const deleteTransaction = async (transaction: TransactionRow) => {
+    setMessage("");
+
+    const confirmed = window.confirm(`Excluir a transação "${transaction.description}"? Essa ação recalculará o saldo da conta.`);
+    if (!confirmed) return;
+
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error("Faça login novamente para excluir a transação.");
+
+      const { error } = await supabase
+        .from("transactions")
+        .delete()
+        .eq("id", transaction.id)
+        .eq("user_id", userData.user.id);
+
+      if (error) throw error;
+
+      await recalculateAccountBalances(userData.user.id);
+      if (editingId === transaction.id) resetForm();
+      toast.success("Transação excluída com sucesso!");
+      await loadData();
+    } catch (error: any) {
+      const text = error?.message || "Não foi possível excluir a transação.";
+      setMessage(text);
+      toast.error(text);
+    }
   };
 
   return (
     <div className="space-y-5 max-w-7xl">
       <Card className="p-5 shadow-soft border-border">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="w-4 h-4 text-primary" />
-          <h2 className="font-display font-bold text-lg">Nova transação</h2>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Plus className="w-4 h-4 text-primary" />
+            <h2 className="font-display font-bold text-lg">{editingId ? "Editar transação" : "Nova transação"}</h2>
+          </div>
+          {editingId && (
+            <Button type="button" variant="outline" onClick={resetForm}>
+              <X className="w-4 h-4 mr-1" /> Cancelar edição
+            </Button>
+          )}
         </div>
 
-        <div className="grid md:grid-cols-6 gap-4 items-end">
+        <form onSubmit={saveTransaction} className="grid md:grid-cols-6 gap-4 items-end">
           <div>
             <Label>Tipo</Label>
             <select value={txType} onChange={(event) => setTxType(event.target.value as "income" | "expense")} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
@@ -243,11 +351,11 @@ const Transactions = () => {
           </div>
           {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
           <div className="md:col-span-6 flex justify-end">
-            <Button type="button" onClick={saveTransaction} disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
-              {saving ? "Salvando..." : "Salvar transação"}
+            <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
+              {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar transação"}
             </Button>
           </div>
-        </div>
+        </form>
       </Card>
 
       <div className="flex flex-wrap items-center gap-3 justify-between">
@@ -286,6 +394,7 @@ const Transactions = () => {
                   <th className="text-left px-3 py-3 font-medium">Conta</th>
                   <th className="text-left px-3 py-3 font-medium">Data</th>
                   <th className="text-right px-3 py-3 font-medium">Valor</th>
+                  <th className="text-right px-5 py-3 font-medium">Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -295,15 +404,32 @@ const Transactions = () => {
 
                   return (
                     <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40">
-                      <td className="px-5 py-3.5">
-                        <p className="font-medium">{transaction.description}</p>
-                        {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram mt-0.5"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>
+                            {category?.icon || "📌"}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{transaction.description}</p>
+                            {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram mt-0.5"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-3 py-3.5 text-muted-foreground">{category?.name || "Sem categoria"}</td>
-                      <td className="px-3 py-3.5 text-muted-foreground">{account?.name || "Sem conta"}</td>
-                      <td className="px-3 py-3.5 text-muted-foreground">{new Date(transaction.transaction_date).toLocaleDateString("pt-BR")}</td>
-                      <td className={`px-3 py-3.5 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>
+                      <td className="px-3 py-3 text-muted-foreground">{category?.name || "Sem categoria"}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{account?.name || "Sem conta"}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{new Date(transaction.transaction_date).toLocaleDateString("pt-BR")}</td>
+                      <td className={`px-3 py-3 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>
                         {transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex justify-end gap-1">
+                          <button type="button" onClick={() => startEdit(transaction)} className="p-1.5 rounded-full hover:bg-secondary" title="Editar transação">
+                            <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+                          </button>
+                          <button type="button" onClick={() => deleteTransaction(transaction)} className="p-1.5 rounded-full hover:bg-destructive-soft" title="Excluir transação">
+                            <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
