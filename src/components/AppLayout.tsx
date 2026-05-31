@@ -78,7 +78,7 @@ const AppLayout = () => {
       <aside className="hidden lg:flex w-64 flex-col border-r border-border bg-sidebar fixed inset-y-0">
         <div className="p-6">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl gradient-primary flex items-center justify-center shadow-glow">
+            <div className="w-9 h-9 rounded-full gradient-primary flex items-center justify-center shadow-glow">
               <PiggyBank className="w-5 h-5 text-primary-foreground" />
             </div>
             <span className="font-display font-bold text-lg">Controle Financeiro</span>
@@ -132,14 +132,14 @@ const AppLayout = () => {
         </nav>
         <div className="p-3 border-t border-border">
           <div className="flex items-center gap-3 px-2 py-2">
-            <Avatar className="w-9 h-9">
-              <AvatarFallback className="bg-primary-soft text-primary font-semibold">{initials}</AvatarFallback>
+            <Avatar className="w-9 h-9 rounded-full">
+              <AvatarFallback className="bg-primary-soft text-primary font-semibold rounded-full">{initials}</AvatarFallback>
             </Avatar>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">{profile?.full_name || "Usuário"}</p>
               <p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p>
             </div>
-            <button onClick={signOut} title="Sair" className="p-1 rounded hover:bg-secondary">
+            <button onClick={signOut} title="Sair" className="p-1 rounded-full hover:bg-secondary">
               <LogOut className="w-4 h-4 text-muted-foreground hover:text-foreground" />
             </button>
           </div>
@@ -156,7 +156,7 @@ const AppLayout = () => {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input placeholder="Buscar transações..." className="pl-9 w-64 bg-secondary border-0" />
             </div>
-            <button className="relative w-10 h-10 rounded-lg hover:bg-secondary flex items-center justify-center">
+            <button className="relative w-10 h-10 rounded-full hover:bg-secondary flex items-center justify-center">
               <Bell className="w-5 h-5 text-muted-foreground" />
             </button>
           </div>
