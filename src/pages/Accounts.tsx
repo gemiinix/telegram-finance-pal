@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2 } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -19,6 +19,8 @@ type AccountRow = {
   current_balance: number | null;
   color: string | null;
   icon: string | null;
+  statement_closing_day: number | null;
+  payment_due_day: number | null;
 };
 
 const iconMap = {
@@ -73,6 +75,15 @@ const hexToRgb = (hex: string) => {
 const rgba = (hex: string, alpha: number) => {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+const parseOptionalDay = (value: string, field: string) => {
+  if (!value.trim()) return null;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+    throw new Error(`${field} deve ser um número entre 1 e 31.`);
+  }
+  return parsed;
 };
 
 const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl: string; color: string }) => {
@@ -138,6 +149,12 @@ const AccountCard = ({ account, onEdit, onDelete }: { account: AccountRow; onEdi
         <div>
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</p>
           <p className={`font-display text-xl font-bold leading-tight mt-0.5 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
+          {account.type === "credit" && (
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
+              {account.statement_closing_day && <span className="rounded-full bg-secondary px-2 py-0.5">Fecha dia {account.statement_closing_day}</span>}
+              {account.payment_due_day && <span className="rounded-full bg-secondary px-2 py-0.5">Vence dia {account.payment_due_day}</span>}
+            </div>
+          )}
         </div>
         <div className="w-12 h-1 rounded-full" style={{ backgroundColor: rgba(color, 0.16) }}>
           <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: color }} />
@@ -157,6 +174,8 @@ const Accounts = () => {
   const [type, setType] = useState<AccountType>("bank");
   const [initialBalance, setInitialBalance] = useState("");
   const [currentBalance, setCurrentBalance] = useState("");
+  const [statementClosingDay, setStatementClosingDay] = useState("");
+  const [paymentDueDay, setPaymentDueDay] = useState("");
   const [message, setMessage] = useState("");
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
@@ -175,7 +194,7 @@ const Accounts = () => {
 
       const { data, error } = await supabase
         .from("accounts")
-        .select("id, name, type, initial_balance, current_balance, color, icon")
+        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day")
         .eq("user_id", userData.user.id)
         .order("created_at", { ascending: true });
 
@@ -199,6 +218,8 @@ const Accounts = () => {
     setType("bank");
     setInitialBalance("");
     setCurrentBalance("");
+    setStatementClosingDay("");
+    setPaymentDueDay("");
     setEditingId(null);
     setShowForm(false);
     setMessage("");
@@ -215,6 +236,8 @@ const Accounts = () => {
     setType(account.type);
     setInitialBalance(String(account.initial_balance ?? 0).replace(".", ","));
     setCurrentBalance(String(account.current_balance ?? 0).replace(".", ","));
+    setStatementClosingDay(account.statement_closing_day ? String(account.statement_closing_day) : "");
+    setPaymentDueDay(account.payment_due_day ? String(account.payment_due_day) : "");
     setShowForm(true);
     setMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -246,6 +269,9 @@ const Accounts = () => {
         throw new Error("Informe um saldo válido.");
       }
 
+      const parsedClosingDay = type === "credit" ? parseOptionalDay(statementClosingDay, "O dia de fechamento") : null;
+      const parsedDueDay = type === "credit" ? parseOptionalDay(paymentDueDay, "O dia de vencimento") : null;
+
       const bank = detectBankLogo(cleanName);
       const payload = {
         name: cleanName,
@@ -254,6 +280,8 @@ const Accounts = () => {
         current_balance: parsedCurrentBalance,
         color: bank?.color || defaultColorByType[type],
         icon: bank?.fileName || type,
+        statement_closing_day: parsedClosingDay,
+        payment_due_day: parsedDueDay,
       };
 
       if (editingId) {
@@ -389,6 +417,31 @@ const Accounts = () => {
               <div>
                 <Label>Saldo atual</Label>
                 <Input value={currentBalance} onChange={(event) => setCurrentBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+              </div>
+            )}
+            {type === "credit" && (
+              <div className="md:col-span-4 rounded-2xl border border-border bg-secondary/30 p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="w-8 h-8 rounded-full bg-primary-soft text-primary flex items-center justify-center">
+                    <CalendarDays className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Configuração da fatura</p>
+                    <p className="text-xs text-muted-foreground">Usado para calcular em qual fatura cada compra e parcela entra.</p>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <Label>Dia de fechamento da fatura</Label>
+                    <Input value={statementClosingDay} onChange={(event) => setStatementClosingDay(event.target.value)} inputMode="numeric" placeholder="Ex: 20" className="mt-1.5" />
+                    <p className="text-xs text-muted-foreground mt-1">Exemplo: se fecha dia 20, compras após esse dia entram na próxima fatura.</p>
+                  </div>
+                  <div>
+                    <Label>Dia de vencimento da fatura</Label>
+                    <Input value={paymentDueDay} onChange={(event) => setPaymentDueDay(event.target.value)} inputMode="numeric" placeholder="Ex: 10" className="mt-1.5" />
+                    <p className="text-xs text-muted-foreground mt-1">Exemplo: vencimento todo dia 10.</p>
+                  </div>
+                </div>
               </div>
             )}
             {message && <div className="md:col-span-4 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
