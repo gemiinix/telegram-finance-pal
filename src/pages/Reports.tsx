@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Send, CalendarDays } from "lucide-react";
+import { Download, Send, CalendarDays } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
@@ -85,9 +86,38 @@ const Reports = () => {
   const tgCount = filteredTransactions.filter((transaction) => transaction.source === "telegram").length;
   const tgTotal = filteredTransactions.filter((transaction) => transaction.source === "telegram").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
 
+  const exportCsv = () => {
+    const header = ["Data", "Tipo", "Descrição", "Categoria", "Valor", "Origem", "Status"];
+    const rows = filteredTransactions.map((transaction) => {
+      const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
+      return [
+        transaction.transaction_date,
+        transaction.type,
+        transaction.description,
+        category?.name || "Sem categoria",
+        String(transaction.amount).replace(".", ","),
+        transaction.source || "manual",
+        transaction.paid ? "Pago" : "Pendente",
+      ];
+    });
+    const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `relatorio-${startDate || "inicio"}-${endDate || "fim"}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5 max-w-7xl">
-      <div className="flex justify-between items-center"><p className="text-muted-foreground text-sm">Análise detalhada das suas finanças</p></div>
+      <div className="flex justify-between items-center gap-3">
+        <p className="text-muted-foreground text-sm">Análise detalhada das suas finanças</p>
+        <Button variant="outline" onClick={exportCsv} disabled={filteredTransactions.length === 0}>
+          <Download className="w-4 h-4 mr-2" /> Exportar CSV
+        </Button>
+      </div>
       <Card className="p-4 shadow-soft border-border">
         <div className="flex items-center gap-2 mb-3"><CalendarDays className="w-4 h-4 text-primary" /><h2 className="font-display font-bold">Período dos relatórios</h2></div>
         <div className="grid md:grid-cols-3 gap-3">
