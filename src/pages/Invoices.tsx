@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CreditCard, CalendarDays, CheckCircle2, Clock, ReceiptText } from "lucide-react";
+import { CreditCard, CalendarDays, CheckCircle2, ReceiptText } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
+import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
 import { toast } from "sonner";
 
 type AccountRow = { id: string; name: string; type: string; statement_closing_day: number | null; payment_due_day: number | null };
@@ -38,6 +39,53 @@ type InvoiceGroup = {
 
 const formatDate = (value?: string | null) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR") : "-";
 const formatMonth = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+
+const getStorageLogoUrl = (bank: BankLogo | null) => {
+  if (!bank) return "";
+  const { data } = supabase.storage.from("bank-logos").getPublicUrl(bank.fileName);
+  return data.publicUrl;
+};
+
+const getInitials = (name: string) =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+const InvoiceLogo = ({ account }: { account: AccountRow }) => {
+  const detected = detectBankLogo(account.name);
+  const logoUrl = getStorageLogoUrl(detected);
+  const [failed, setFailed] = useState(false);
+
+  if (logoUrl && !failed) {
+    return (
+      <div className="w-11 h-11 rounded-full border border-border overflow-hidden bg-white flex-shrink-0 shadow-sm">
+        <img
+          src={logoUrl}
+          alt={`Logo ${detected?.label || account.name}`}
+          className="w-full h-full object-cover rounded-full"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  if (detected) {
+    return (
+      <div className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 shadow-sm" style={{ backgroundColor: `${detected.color}18`, color: detected.color }}>
+        {getInitials(detected.label)}
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-11 h-11 rounded-full bg-primary-soft text-primary flex items-center justify-center flex-shrink-0 shadow-sm">
+      <CreditCard className="w-5 h-5" />
+    </div>
+  );
+};
 
 const recalculateAccountBalances = async (userId: string) => {
   const [accountsResult, transactionsResult] = await Promise.all([
@@ -151,54 +199,59 @@ const Invoices = () => {
       )}
 
       <div className="grid lg:grid-cols-2 gap-4">
-        {invoices.map((invoice) => (
-          <Card key={invoice.key} className="p-5 shadow-soft border-border">
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="w-10 h-10 rounded-full bg-primary-soft text-primary flex items-center justify-center"><CreditCard className="w-5 h-5" /></div>
-                  <div>
-                    <p className="font-display font-bold">{invoice.account.name}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p>
+        {invoices.map((invoice) => {
+          const detected = detectBankLogo(invoice.account.name);
+          const displayName = detected?.label || invoice.account.name;
+          return (
+            <Card key={invoice.key} className="p-5 shadow-soft border-border">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-3">
+                    <InvoiceLogo account={invoice.account} />
+                    <div className="min-w-0">
+                      <p className="font-display font-bold truncate">{displayName}</p>
+                      {detected && invoice.account.name !== detected.label && <p className="text-[11px] text-muted-foreground truncate">{invoice.account.name}</p>}
+                      <p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p>
+                    </div>
                   </div>
                 </div>
+                <Badge variant="outline" className={invoice.paid ? "border-success text-success" : "border-warning text-warning"}>{invoice.paid ? "Paga" : "Pendente"}</Badge>
               </div>
-              <Badge variant="outline" className={invoice.paid ? "border-success text-success" : "border-warning text-warning"}>{invoice.paid ? "Paga" : "Pendente"}</Badge>
-            </div>
 
-            <div className="grid grid-cols-3 gap-3 mb-4">
-              <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Total</p><p className="font-bold">{formatCurrency(invoice.total)}</p></div>
-              <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pago</p><p className="font-bold text-success">{formatCurrency(invoice.paidTotal)}</p></div>
-              <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div>
-            </div>
+              <div className="grid grid-cols-3 gap-3 mb-4">
+                <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Total</p><p className="font-bold">{formatCurrency(invoice.total)}</p></div>
+                <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pago</p><p className="font-bold text-success">{formatCurrency(invoice.paidTotal)}</p></div>
+                <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div>
+              </div>
 
-            <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
-              <CalendarDays className="w-4 h-4" />
-              <span>Vencimento: {formatDate(invoice.dueDate)}</span>
-            </div>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
+                <CalendarDays className="w-4 h-4" />
+                <span>Vencimento: {formatDate(invoice.dueDate)}</span>
+              </div>
 
-            <div className="space-y-2 max-h-64 overflow-auto pr-1">
-              {invoice.transactions.map((transaction) => (
-                <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-secondary/40 px-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-medium truncate">{transaction.description}</p>
-                    <p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p>
+              <div className="space-y-2 max-h-64 overflow-auto pr-1">
+                {invoice.transactions.map((transaction) => (
+                  <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-secondary/40 px-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">{transaction.description}</p>
+                      <p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p>
+                    </div>
+                    <div className="text-right flex-shrink-0 ml-3">
+                      <p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p>
+                      <p className={`text-xs ${transaction.paid ? "text-success" : "text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</p>
+                    </div>
                   </div>
-                  <div className="text-right flex-shrink-0 ml-3">
-                    <p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p>
-                    <p className={`text-xs ${transaction.paid ? "text-success" : "text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
 
-            {!invoice.paid && (
-              <Button type="button" onClick={() => markInvoiceAsPaid(invoice)} className="mt-4 w-full gradient-primary text-primary-foreground shadow-glow">
-                <CheckCircle2 className="w-4 h-4 mr-2" /> Marcar fatura como paga
-              </Button>
-            )}
-          </Card>
-        ))}
+              {!invoice.paid && (
+                <Button type="button" onClick={() => markInvoiceAsPaid(invoice)} className="mt-4 w-full gradient-primary text-primary-foreground shadow-glow">
+                  <CheckCircle2 className="w-4 h-4 mr-2" /> Marcar fatura como paga
+                </Button>
+              )}
+            </Card>
+          );
+        })}
       </div>
     </div>
   );
