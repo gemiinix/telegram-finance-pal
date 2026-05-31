@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, PiggyBank, FileBarChart, Send, Settings, LogOut, Bell, Search } from "lucide-react";
+import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { supabase } from "@/lib/supabase";
@@ -13,7 +13,6 @@ const navItems = [
   { to: "/app/categories", label: "Categorias", icon: Tag },
   { to: "/app/accounts", label: "Contas", icon: Wallet },
   { to: "/app/invoices", label: "Faturas", icon: CreditCard },
-  { to: "/app/budgets", label: "Orçamentos", icon: PiggyBank },
   { to: "/app/reports", label: "Relatórios", icon: FileBarChart },
 ];
 
