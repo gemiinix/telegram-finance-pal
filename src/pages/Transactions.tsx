@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Send, Pencil, Trash2, X } from "lucide-react";
+import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
@@ -19,15 +19,38 @@ type TransactionRow = {
   amount: number;
   description: string;
   transaction_date: string;
+  purchase_date: string | null;
+  due_date: string | null;
   source: string | null;
   account_id: string | null;
   category_id: string | null;
+  paid: boolean | null;
+  installment_number: number | null;
+  installment_total: number | null;
 };
 
-const today = new Date().toISOString().slice(0, 10);
+type PeriodPreset = "7d" | "month" | "last_month" | "custom";
 
+const today = new Date().toISOString().slice(0, 10);
 const toNumber = (value: string) => Number(value.replace(".", "").replace(",", "."));
 const toInputAmount = (value: number) => String(value || 0).replace(".", ",");
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const startOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), 1);
+const endOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth() + 1, 0);
+
+const getPresetRange = (preset: PeriodPreset) => {
+  const now = new Date();
+  if (preset === "7d") {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return { start: iso(start), end: iso(now) };
+  }
+  if (preset === "last_month") {
+    const base = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return { start: iso(startOfMonth(base)), end: iso(endOfMonth(base)) };
+  }
+  return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)) };
+};
 
 const Transactions = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
@@ -36,7 +59,10 @@ const Transactions = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram">("all");
+  const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram" | "paid" | "pending">("all");
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("month");
+  const [startDate, setStartDate] = useState(getPresetRange("month").start);
+  const [endDate, setEndDate] = useState(getPresetRange("month").end);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [txType, setTxType] = useState<"income" | "expense">("expense");
@@ -45,6 +71,7 @@ const Transactions = () => {
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [date, setDate] = useState(today);
+  const [paid, setPaid] = useState(false);
   const [message, setMessage] = useState("");
 
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
@@ -55,11 +82,28 @@ const Transactions = () => {
   }, [categories, txType]);
 
   const filteredTransactions = transactions.filter((transaction) => {
+    const txDate = transaction.transaction_date;
+    if (startDate && txDate < startDate) return false;
+    if (endDate && txDate > endDate) return false;
     if (q && !transaction.description.toLowerCase().includes(q.toLowerCase())) return false;
     if (filter === "telegram") return transaction.source === "telegram";
+    if (filter === "paid") return Boolean(transaction.paid);
+    if (filter === "pending") return !transaction.paid;
     if (filter !== "all" && transaction.type !== filter) return false;
     return true;
   });
+
+  const pendingTotal = filteredTransactions.filter((t) => t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const paidTotal = filteredTransactions.filter((t) => t.type === "expense" && t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
+
+  const setPreset = (preset: PeriodPreset) => {
+    setPeriodPreset(preset);
+    if (preset !== "custom") {
+      const range = getPresetRange(preset);
+      setStartDate(range.start);
+      setEndDate(range.end);
+    }
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -68,8 +112,8 @@ const Transactions = () => {
     setDescription("");
     setAmount("");
     setDate(today);
+    setPaid(false);
     setMessage("");
-
     if (accounts[0]) setAccountId(accounts[0].id);
     const firstExpenseCategory = categories.find((category) => category.type === "expense" || category.type === "both");
     if (firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
@@ -78,11 +122,7 @@ const Transactions = () => {
   const recalculateAccountBalances = async (userId: string) => {
     const [accountsResult, transactionsResult] = await Promise.all([
       supabase.from("accounts").select("id, initial_balance").eq("user_id", userId),
-      supabase
-        .from("transactions")
-        .select("id, type, amount, account_id")
-        .eq("user_id", userId)
-        .in("type", ["income", "expense"]),
+      supabase.from("transactions").select("id, type, amount, account_id").eq("user_id", userId).in("type", ["income", "expense"]),
     ]);
 
     if (accountsResult.error) throw accountsResult.error;
@@ -100,11 +140,7 @@ const Transactions = () => {
             return transaction.type === "income" ? sum + value : sum - value;
           }, 0);
 
-        return supabase
-          .from("accounts")
-          .update({ current_balance: Number(account.initial_balance || 0) + movementTotal })
-          .eq("id", account.id)
-          .eq("user_id", userId);
+        return supabase.from("accounts").update({ current_balance: Number(account.initial_balance || 0) + movementTotal }).eq("id", account.id).eq("user_id", userId);
       })
     );
   };
@@ -122,44 +158,21 @@ const Transactions = () => {
 
     const userId = userData.user.id;
 
-    const accountsResult = await supabase
-      .from("accounts")
-      .select("id, name, initial_balance, current_balance")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: true });
+    const accountsResult = await supabase.from("accounts").select("id, name, initial_balance, current_balance").eq("user_id", userId).order("created_at", { ascending: true });
 
-    let categoriesResult = await supabase
-      .from("categories")
-      .select("id, name, type, color, icon")
-      .eq("user_id", userId)
-      .order("name", { ascending: true });
+    let categoriesResult = await supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId).order("name", { ascending: true });
 
     if (!categoriesResult.error && (!categoriesResult.data || categoriesResult.data.length === 0)) {
       const { error: insertCategoriesError } = await supabase.from("categories").insert(
-        defaultCategories.map((category) => ({
-          user_id: userId,
-          name: category.name,
-          type: category.type,
-          color: category.color,
-          icon: category.icon,
-          is_default: true,
-        }))
+        defaultCategories.map((category) => ({ user_id: userId, name: category.name, type: category.type, color: category.color, icon: category.icon, is_default: true }))
       );
-
-      if (insertCategoriesError) {
-        setMessage(insertCategoriesError.message);
-      } else {
-        categoriesResult = await supabase
-          .from("categories")
-          .select("id, name, type, color, icon")
-          .eq("user_id", userId)
-          .order("name", { ascending: true });
-      }
+      if (insertCategoriesError) setMessage(insertCategoriesError.message);
+      else categoriesResult = await supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId).order("name", { ascending: true });
     }
 
     const transactionsResult = await supabase
       .from("transactions")
-      .select("id, type, amount, description, transaction_date, source, account_id, category_id")
+      .select("id, type, amount, description, transaction_date, purchase_date, due_date, source, account_id, category_id, paid, installment_number, installment_total")
       .eq("user_id", userId)
       .order("transaction_date", { ascending: false })
       .order("created_at", { ascending: false });
@@ -170,16 +183,12 @@ const Transactions = () => {
 
     const loadedAccounts = (accountsResult.data || []) as AccountRow[];
     const loadedCategories = (categoriesResult.data || []) as CategoryRow[];
-
     setAccounts(loadedAccounts);
     setCategories(loadedCategories);
     setTransactions((transactionsResult.data || []) as TransactionRow[]);
-
     if (!accountId && loadedAccounts[0]) setAccountId(loadedAccounts[0].id);
-
     const firstExpenseCategory = loadedCategories.find((category) => category.type === "expense" || category.type === "both");
     if (!categoryId && firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
-
     setLoading(false);
   };
 
@@ -189,22 +198,21 @@ const Transactions = () => {
 
   useEffect(() => {
     const firstCompatibleCategory = filteredCategories[0];
-    if (firstCompatibleCategory && !filteredCategories.some((category) => category.id === categoryId)) {
-      setCategoryId(firstCompatibleCategory.id);
-    }
+    if (firstCompatibleCategory && !filteredCategories.some((category) => category.id === categoryId)) setCategoryId(firstCompatibleCategory.id);
   }, [txType, filteredCategories, categoryId]);
 
-  const startEdit = (transaction: TransactionRow) => {
-    if (transaction.type === "transfer") {
-      setMessage("Transferências ainda não podem ser editadas nesta tela.");
-      return;
-    }
+  useEffect(() => {
+    if (txType === "income") setPaid(true);
+  }, [txType]);
 
+  const startEdit = (transaction: TransactionRow) => {
+    if (transaction.type === "transfer") return setMessage("Transferências ainda não podem ser editadas nesta tela.");
     setEditingId(transaction.id);
     setTxType(transaction.type);
     setDescription(transaction.description);
     setAmount(toInputAmount(Number(transaction.amount)));
     setDate(transaction.transaction_date);
+    setPaid(Boolean(transaction.paid));
     setAccountId(transaction.account_id || "");
     setCategoryId(transaction.category_id || "");
     setMessage("");
@@ -214,24 +222,16 @@ const Transactions = () => {
   const saveTransaction = async (event?: FormEvent) => {
     event?.preventDefault();
     setMessage("");
-
     if (!description.trim()) return setMessage("Informe a descrição.");
     if (!accountId) return setMessage("Cadastre ou selecione uma conta.");
     if (!categoryId) return setMessage("Cadastre ou selecione uma categoria.");
-
     const numericAmount = toNumber(amount);
-    if (!numericAmount || Number.isNaN(numericAmount) || numericAmount <= 0) {
-      return setMessage("Informe um valor maior que zero.");
-    }
-
+    if (!numericAmount || Number.isNaN(numericAmount) || numericAmount <= 0) return setMessage("Informe um valor maior que zero.");
     setSaving(true);
 
     try {
       const { data: userData } = await supabase.auth.getUser();
-
-      if (!userData.user) {
-        throw new Error("Faça login novamente para salvar a transação.");
-      }
+      if (!userData.user) throw new Error("Faça login novamente para salvar a transação.");
 
       const payload = {
         account_id: accountId,
@@ -240,23 +240,17 @@ const Transactions = () => {
         amount: numericAmount,
         description: description.trim(),
         transaction_date: date,
+        purchase_date: date,
+        paid: txType === "income" ? true : paid,
+        paid_at: txType === "income" || paid ? new Date().toISOString() : null,
         source: "manual",
       };
 
       if (editingId) {
-        const { error } = await supabase
-          .from("transactions")
-          .update(payload)
-          .eq("id", editingId)
-          .eq("user_id", userData.user.id);
-
+        const { error } = await supabase.from("transactions").update(payload).eq("id", editingId).eq("user_id", userData.user.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("transactions").insert({
-          user_id: userData.user.id,
-          ...payload,
-        });
-
+        const { error } = await supabase.from("transactions").insert({ user_id: userData.user.id, ...payload });
         if (error) throw error;
       }
 
@@ -273,24 +267,34 @@ const Transactions = () => {
     }
   };
 
+  const togglePaid = async (transaction: TransactionRow) => {
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error("Faça login novamente.");
+      const nextPaid = !transaction.paid;
+      const { error } = await supabase
+        .from("transactions")
+        .update({ paid: nextPaid, paid_at: nextPaid ? new Date().toISOString() : null })
+        .eq("id", transaction.id)
+        .eq("user_id", userData.user.id);
+      if (error) throw error;
+      await recalculateAccountBalances(userData.user.id);
+      toast.success(nextPaid ? "Marcado como pago." : "Marcado como pendente.");
+      await loadData();
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível alterar o status.");
+    }
+  };
+
   const deleteTransaction = async (transaction: TransactionRow) => {
     setMessage("");
-
     const confirmed = window.confirm(`Excluir a transação "${transaction.description}"? Essa ação recalculará o saldo da conta.`);
     if (!confirmed) return;
-
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente para excluir a transação.");
-
-      const { error } = await supabase
-        .from("transactions")
-        .delete()
-        .eq("id", transaction.id)
-        .eq("user_id", userData.user.id);
-
+      const { error } = await supabase.from("transactions").delete().eq("id", transaction.id).eq("user_id", userData.user.id);
       if (error) throw error;
-
       await recalculateAccountBalances(userData.user.id);
       if (editingId === transaction.id) resetForm();
       toast.success("Transação excluída com sucesso!");
@@ -337,6 +341,13 @@ const Transactions = () => {
           {filteredCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select>
       </div>
+      <div>
+        <Label>Status</Label>
+        <select value={paid ? "paid" : "pending"} onChange={(event) => setPaid(event.target.value === "paid")} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm" disabled={txType === "income"}>
+          <option value="pending">Pendente</option>
+          <option value="paid">Pago</option>
+        </select>
+      </div>
       {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
       <div className="md:col-span-6 flex justify-end gap-2">
         {editingId && <Button type="button" variant="outline" onClick={resetForm}>Cancelar</Button>}
@@ -353,13 +364,8 @@ const Transactions = () => {
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center p-4 pt-20">
           <Card className="w-full max-w-5xl p-5 shadow-elevated border-border bg-card">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-primary" />
-                <h2 className="font-display font-bold text-lg">Editar transação</h2>
-              </div>
-              <button type="button" onClick={resetForm} className="w-9 h-9 rounded-full hover:bg-secondary flex items-center justify-center" title="Fechar edição">
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2"><Pencil className="w-4 h-4 text-primary" /><h2 className="font-display font-bold text-lg">Editar transação</h2></div>
+              <button type="button" onClick={resetForm} className="w-9 h-9 rounded-full hover:bg-secondary flex items-center justify-center" title="Fechar edição"><X className="w-4 h-4" /></button>
             </div>
             {transactionForm}
           </Card>
@@ -367,45 +373,59 @@ const Transactions = () => {
       )}
 
       <Card className="p-5 shadow-soft border-border">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="w-4 h-4 text-primary" />
-          <h2 className="font-display font-bold text-lg">Nova transação</h2>
-        </div>
+        <div className="mb-4 flex items-center gap-2"><Plus className="w-4 h-4 text-primary" /><h2 className="font-display font-bold text-lg">Nova transação</h2></div>
         {!editingId && transactionForm}
-        {editingId && !editOpen && (
-          <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">
-            Há uma transação em edição. Use a janela aberta ou clique em cancelar.
-          </div>
-        )}
+        {editingId && !editOpen && <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">Há uma transação em edição. Use a janela aberta ou clique em cancelar.</div>}
       </Card>
 
-      <div className="flex flex-wrap items-center gap-3 justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar transações..." className="pl-9" />
+      <Card className="p-4 shadow-soft border-border">
+        <div className="grid lg:grid-cols-5 gap-3 items-end">
+          <div className="relative lg:col-span-2">
+            <Label className="text-xs">Buscar</Label>
+            <Search className="absolute left-3 bottom-3 w-4 h-4 text-muted-foreground" />
+            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar transações..." className="pl-9 mt-1.5" />
+          </div>
+          <div>
+            <Label className="text-xs">Período</Label>
+            <select value={periodPreset} onChange={(event) => setPreset(event.target.value as PeriodPreset)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="month">Mês atual</option>
+              <option value="last_month">Mês anterior</option>
+              <option value="7d">Últimos 7 dias</option>
+              <option value="custom">Personalizado</option>
+            </select>
+          </div>
+          <div>
+            <Label className="text-xs">De</Label>
+            <Input type="date" value={startDate} onChange={(event) => { setPeriodPreset("custom"); setStartDate(event.target.value); }} className="mt-1.5" />
+          </div>
+          <div>
+            <Label className="text-xs">Até</Label>
+            <Input type="date" value={endDate} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5" />
+          </div>
         </div>
-      </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
+          <span className="rounded-full bg-secondary px-3 py-1">Pagas: {formatCurrency(paidTotal)}</span>
+          <span className="rounded-full bg-secondary px-3 py-1">Pendentes: {formatCurrency(pendingTotal)}</span>
+        </div>
+      </Card>
 
       <div className="flex gap-2 flex-wrap">
         {[
           { k: "all", label: "Todas" },
           { k: "income", label: "Receitas" },
           { k: "expense", label: "Despesas" },
+          { k: "paid", label: "Pagas", icon: CheckCircle2 },
+          { k: "pending", label: "Pendentes", icon: Clock },
           { k: "telegram", label: "Via Telegram", icon: Send },
         ].map((item) => (
           <button key={item.k} onClick={() => setFilter(item.k as any)} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-1.5 ${filter === item.k ? "bg-primary text-primary-foreground shadow-glow" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>
-            {item.icon && <item.icon className="w-3.5 h-3.5" />}
-            {item.label}
+            {item.icon && <item.icon className="w-3.5 h-3.5" />}{item.label}
           </button>
         ))}
       </div>
 
       <Card className="shadow-soft border-border overflow-hidden">
-        {loading ? (
-          <div className="p-6 text-sm text-muted-foreground">Carregando transações...</div>
-        ) : filteredTransactions.length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">Nenhuma transação cadastrada ainda.</div>
-        ) : (
+        {loading ? <div className="p-6 text-sm text-muted-foreground">Carregando transações...</div> : filteredTransactions.length === 0 ? <div className="p-8 text-center text-sm text-muted-foreground">Nenhuma transação cadastrada neste período.</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-secondary/50 text-xs text-muted-foreground uppercase">
@@ -414,6 +434,7 @@ const Transactions = () => {
                   <th className="text-left px-3 py-3 font-medium">Categoria</th>
                   <th className="text-left px-3 py-3 font-medium">Conta</th>
                   <th className="text-left px-3 py-3 font-medium">Data</th>
+                  <th className="text-left px-3 py-3 font-medium">Status</th>
                   <th className="text-right px-3 py-3 font-medium">Valor</th>
                   <th className="text-right px-5 py-3 font-medium">Ações</th>
                 </tr>
@@ -422,34 +443,33 @@ const Transactions = () => {
                 {filteredTransactions.map((transaction) => {
                   const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
                   const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
-
                   return (
                     <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40">
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>
-                            {category?.icon || "📌"}
-                          </div>
+                          <div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>{category?.icon || "📌"}</div>
                           <div className="min-w-0">
                             <p className="font-medium truncate">{transaction.description}</p>
-                            {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram mt-0.5"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
+                            <div className="flex gap-1 flex-wrap mt-0.5">
+                              {transaction.installment_total && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{transaction.installment_number}/{transaction.installment_total}</Badge>}
+                              {transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td className="px-3 py-3 text-muted-foreground">{category?.name || "Sem categoria"}</td>
                       <td className="px-3 py-3 text-muted-foreground">{account?.name || "Sem conta"}</td>
                       <td className="px-3 py-3 text-muted-foreground">{new Date(transaction.transaction_date).toLocaleDateString("pt-BR")}</td>
-                      <td className={`px-3 py-3 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>
-                        {transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}
+                      <td className="px-3 py-3">
+                        <button type="button" onClick={() => togglePaid(transaction)} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
+                          {transaction.paid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}{transaction.paid ? "Pago" : "Pendente"}
+                        </button>
                       </td>
+                      <td className={`px-3 py-3 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</td>
                       <td className="px-5 py-3">
                         <div className="flex justify-end gap-1">
-                          <button type="button" onClick={() => startEdit(transaction)} className="p-1.5 rounded-full hover:bg-secondary" title="Editar transação">
-                            <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
-                          </button>
-                          <button type="button" onClick={() => deleteTransaction(transaction)} className="p-1.5 rounded-full hover:bg-destructive-soft" title="Excluir transação">
-                            <Trash2 className="w-3.5 h-3.5 text-destructive" />
-                          </button>
+                          <button type="button" onClick={() => startEdit(transaction)} className="p-1.5 rounded-full hover:bg-secondary" title="Editar transação"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                          <button type="button" onClick={() => deleteTransaction(transaction)} className="p-1.5 rounded-full hover:bg-destructive-soft" title="Excluir transação"><Trash2 className="w-3.5 h-3.5 text-destructive" /></button>
                         </div>
                       </td>
                     </tr>
