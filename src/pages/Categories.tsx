@@ -38,6 +38,7 @@ const Categories = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState("");
   const [type, setType] = useState<CategoryType>("expense");
   const [icon, setIcon] = useState("📌");
@@ -147,6 +148,7 @@ const Categories = () => {
       setType("expense");
       setIcon("📌");
       setColor("#3b82f6");
+      setFormOpen(false);
       await loadData();
     }
 
@@ -173,38 +175,45 @@ const Categories = () => {
 
   return (
     <div className="space-y-5 max-w-7xl">
-      <Card className="p-5 shadow-soft border-border">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="w-4 h-4 text-primary" />
+      <Card className="shadow-soft border-border overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setFormOpen((open) => !open)}
+          className="w-full p-5 flex items-center gap-2 text-left hover:bg-secondary/40 transition-colors"
+          aria-expanded={formOpen}
+        >
+          <Plus className={`w-4 h-4 text-primary transition-transform duration-500 ${formOpen ? "rotate-[225deg]" : "rotate-0"}`} />
           <h2 className="font-display font-bold text-lg">Nova categoria</h2>
-        </div>
-        <div className="grid md:grid-cols-6 gap-4 items-end">
-          <div className="md:col-span-2">
-            <Label>Nome</Label>
-            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex: Faculdade" className="mt-1.5" />
+        </button>
+        <div className={`transition-all duration-500 ease-in-out ${formOpen ? "max-h-[420px] opacity-100" : "max-h-0 opacity-0"} overflow-hidden`}>
+          <div className="px-5 pb-5 grid md:grid-cols-6 gap-4 items-end">
+            <div className="md:col-span-2">
+              <Label>Nome</Label>
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex: Faculdade" className="mt-1.5" />
+            </div>
+            <div>
+              <Label>Tipo</Label>
+              <select value={type} onChange={(event) => setType(event.target.value as CategoryType)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                <option value="expense">Despesa</option>
+                <option value="income">Receita</option>
+                <option value="both">Ambos</option>
+              </select>
+            </div>
+            <div>
+              <Label>Ícone</Label>
+              <Input value={icon} onChange={(event) => setIcon(event.target.value)} placeholder="📌" className="mt-1.5" />
+            </div>
+            <div>
+              <Label>Cor</Label>
+              <Input value={color} onChange={(event) => setColor(event.target.value)} placeholder="#3b82f6" className="mt-1.5" />
+            </div>
+            <div>
+              <Button type="button" onClick={createCategory} disabled={saving} className="w-full gradient-primary text-primary-foreground shadow-glow">
+                {saving ? "Salvando..." : "Salvar"}
+              </Button>
+            </div>
+            {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
           </div>
-          <div>
-            <Label>Tipo</Label>
-            <select value={type} onChange={(event) => setType(event.target.value as CategoryType)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm">
-              <option value="expense">Despesa</option>
-              <option value="income">Receita</option>
-              <option value="both">Ambos</option>
-            </select>
-          </div>
-          <div>
-            <Label>Ícone</Label>
-            <Input value={icon} onChange={(event) => setIcon(event.target.value)} placeholder="📌" className="mt-1.5" />
-          </div>
-          <div>
-            <Label>Cor</Label>
-            <Input value={color} onChange={(event) => setColor(event.target.value)} placeholder="#3b82f6" className="mt-1.5" />
-          </div>
-          <div>
-            <Button type="button" onClick={createCategory} disabled={saving} className="w-full gradient-primary text-primary-foreground shadow-glow">
-              {saving ? "Salvando..." : "Salvar"}
-            </Button>
-          </div>
-          {message && <div className="md:col-span-6 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
         </div>
       </Card>
 
