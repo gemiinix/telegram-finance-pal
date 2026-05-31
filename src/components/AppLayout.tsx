@@ -31,8 +31,8 @@ const mobileNavItems = [
 ];
 
 const BrandIcon = () => (
-  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50 to-sky-100 text-primary flex items-center justify-center shadow-sm border border-blue-100/80 flex-shrink-0 soft-hover">
-    <Wallet className="w-7 h-7" />
+  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white shadow-sm border border-blue-100/80 flex-shrink-0 soft-hover">
+    <img src="/finzap-icon.svg" alt="Finzap" className="w-full h-full object-cover" />
   </div>
 );
 
@@ -97,8 +97,8 @@ const AppLayout = () => {
             <div className="flex items-center gap-4 mb-8">
               <BrandIcon />
               <div>
-                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Controle</span>
-                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Financeiro</span>
+                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Finzap</span>
+                <span className="text-xs text-muted-foreground block">Controle financeiro</span>
               </div>
             </div>
 
@@ -144,7 +144,7 @@ const AppLayout = () => {
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="font-display font-extrabold text-lg sm:text-xl text-foreground truncate">{currentPage}</h1>
-                <p className="lg:hidden text-[11px] text-muted-foreground truncate">Controle Financeiro</p>
+                <p className="lg:hidden text-[11px] text-muted-foreground truncate">Finzap</p>
               </div>
               <div className="flex items-center gap-2 sm:gap-3">
                 <div className="hidden md:flex relative premium-input rounded-2xl soft-hover">
