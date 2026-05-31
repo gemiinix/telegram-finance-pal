@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Send, Copy, Sparkles, Zap, MessageCircle, RefreshCw, Link2 } from "lucide-react";
+import { Send, Copy, Sparkles, Zap, MessageCircle, RefreshCw, Link2, BellRing, CalendarClock } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -54,6 +54,7 @@ const TelegramAssistant = () => {
   const [link, setLink] = useState<TelegramLink | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [testingNotification, setTestingNotification] = useState<string | null>(null);
   const [testMsg, setTestMsg] = useState("");
   const [testResult, setTestResult] = useState<any>(null);
 
@@ -71,7 +72,6 @@ const TelegramAssistant = () => {
 
   const loadLink = async () => {
     setLoading(true);
-
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) {
       setLoading(false);
@@ -91,13 +91,10 @@ const TelegramAssistant = () => {
     setLoading(false);
   };
 
-  useEffect(() => {
-    loadLink();
-  }, []);
+  useEffect(() => { loadLink(); }, []);
 
   const createLinkCode = async () => {
     setCreating(true);
-
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente para gerar o código.");
@@ -120,11 +117,9 @@ const TelegramAssistant = () => {
 
   const regenerateCode = async () => {
     setCreating(true);
-
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente para gerar o código.");
-
       const newCode = generateCode();
 
       if (link) {
@@ -141,7 +136,6 @@ const TelegramAssistant = () => {
       } else {
         await createLinkCode();
       }
-
       toast.success("Novo código gerado.");
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível gerar novo código.");
@@ -157,8 +151,28 @@ const TelegramAssistant = () => {
 
   const handleTest = () => {
     if (!testMsg.trim()) return;
-    const r = interpret(testMsg);
-    setTestResult(r);
+    setTestResult(interpret(testMsg));
+  };
+
+  const runNotificationTest = async (type: "reminders" | "weekly-summary") => {
+    if (!connected) {
+      toast.warning("Conecte o Telegram antes de testar as notificações.");
+      return;
+    }
+
+    setTestingNotification(type);
+    try {
+      const path = type === "reminders" ? "/api/notifications/reminders" : "/api/notifications/weekly-summary?force=1";
+      const response = await fetch(path);
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || payload?.ok === false) throw new Error(payload?.error || "Não foi possível executar o teste.");
+      toast.success(type === "reminders" ? "Teste de lembrete executado." : "Resumo semanal enviado para teste.");
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível executar o teste.");
+    } finally {
+      setTestingNotification(null);
+    }
   };
 
   return (
@@ -167,127 +181,62 @@ const TelegramAssistant = () => {
         <div className="absolute -right-8 -top-8 w-40 h-40 bg-white/10 rounded-full" />
         <div className="absolute -right-16 -bottom-16 w-56 h-56 bg-white/5 rounded-full" />
         <div className="relative flex items-center gap-4">
-          <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center">
-            <Send className="w-7 h-7" />
-          </div>
+          <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center"><Send className="w-7 h-7" /></div>
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
               <h2 className="font-display text-2xl font-bold">Assistente Telegram</h2>
-              <Badge className={`${connected ? "bg-success text-success-foreground" : "bg-warning text-warning-foreground"} border-0 gap-1`}>
-                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-soft" /> {connectedLabel}
-              </Badge>
+              <Badge className={`${connected ? "bg-success text-success-foreground" : "bg-warning text-warning-foreground"} border-0 gap-1`}><span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-soft" /> {connectedLabel}</Badge>
             </div>
             <p className="text-sm opacity-90">Conecte seu bot para registrar transações por mensagem.</p>
           </div>
-          <Button variant="secondary" onClick={loadLink} disabled={loading}>
-            <RefreshCw className="w-4 h-4 mr-1.5" /> Atualizar status
-          </Button>
+          <Button variant="secondary" onClick={loadLink} disabled={loading}><RefreshCw className="w-4 h-4 mr-1.5" /> Atualizar status</Button>
         </div>
       </Card>
 
       <div className="grid lg:grid-cols-3 gap-5">
         <Card className="p-6 shadow-soft border-border lg:col-span-2 space-y-4">
-          <div>
-            <h3 className="font-display font-bold text-lg">Vincular seu Telegram</h3>
-            <p className="text-xs text-muted-foreground">Gere um código, envie para o bot e o sistema fará o vínculo automaticamente.</p>
-          </div>
-
+          <div><h3 className="font-display font-bold text-lg">Vincular seu Telegram</h3><p className="text-xs text-muted-foreground">Gere um código, envie para o bot e o sistema fará o vínculo automaticamente.</p></div>
           {!link ? (
-            <Button onClick={createLinkCode} disabled={creating} className="gradient-telegram text-telegram-foreground">
-              <Link2 className="w-4 h-4 mr-1.5" /> {creating ? "Gerando..." : "Gerar código de vínculo"}
-            </Button>
+            <Button onClick={createLinkCode} disabled={creating} className="gradient-telegram text-telegram-foreground"><Link2 className="w-4 h-4 mr-1.5" /> {creating ? "Gerando..." : "Gerar código de vínculo"}</Button>
           ) : (
             <div className="space-y-4">
               <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs">Código de vínculo</Label>
-                  <div className="flex gap-2 mt-1.5">
-                    <Input value={link.link_code} readOnly className="font-mono font-semibold" />
-                    <Button variant="outline" size="icon" onClick={() => copy(link.link_code)}><Copy className="w-4 h-4" /></Button>
-                  </div>
-                </div>
-                <div>
-                  <Label className="text-xs">Comando para enviar ao bot</Label>
-                  <div className="flex gap-2 mt-1.5">
-                    <Input value={startCommand} readOnly className="font-mono text-xs" />
-                    <Button variant="outline" size="icon" onClick={() => copy(startCommand)}><Copy className="w-4 h-4" /></Button>
-                  </div>
-                </div>
+                <div><Label className="text-xs">Código de vínculo</Label><div className="flex gap-2 mt-1.5"><Input value={link.link_code} readOnly className="font-mono font-semibold" /><Button variant="outline" size="icon" onClick={() => copy(link.link_code)}><Copy className="w-4 h-4" /></Button></div></div>
+                <div><Label className="text-xs">Comando para enviar ao bot</Label><div className="flex gap-2 mt-1.5"><Input value={startCommand} readOnly className="font-mono text-xs" /><Button variant="outline" size="icon" onClick={() => copy(startCommand)}><Copy className="w-4 h-4" /></Button></div></div>
               </div>
-
               <div className="flex flex-wrap gap-2">
                 {telegramStartUrl && <Button variant="outline" onClick={() => window.open(telegramStartUrl, "_blank")}>Abrir bot no Telegram</Button>}
-                <Button variant="outline" onClick={regenerateCode} disabled={creating}>
-                  <RefreshCw className="w-4 h-4 mr-1.5" /> Gerar novo código
-                </Button>
+                <Button variant="outline" onClick={regenerateCode} disabled={creating}><RefreshCw className="w-4 h-4 mr-1.5" /> Gerar novo código</Button>
               </div>
             </div>
           )}
-
-          <div>
-            <Label className="text-xs">URL do webhook</Label>
-            <div className="flex gap-2 mt-1.5">
-              <Input value={webhookUrl} readOnly className="font-mono text-xs" />
-              <Button variant="outline" size="icon" onClick={() => copy(webhookUrl, "Webhook copiado!")}>
-                <Copy className="w-4 h-4" />
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Use esta URL para configurar o webhook do bot no Telegram.</p>
-          </div>
-
-          <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20 text-sm">
-            <p className="font-semibold text-telegram mb-2 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Como ativar</p>
-            <ol className="space-y-1 ml-5 list-decimal text-foreground/80">
-              <li>Crie o bot no <strong>@BotFather</strong> e copie o token.</li>
-              <li>Adicione as variáveis de ambiente na Vercel.</li>
-              <li>Configure o webhook usando a URL acima.</li>
-              <li>Abra o bot e envie o comando de vínculo gerado pelo sistema.</li>
-            </ol>
-          </div>
+          <div><Label className="text-xs">URL do webhook</Label><div className="flex gap-2 mt-1.5"><Input value={webhookUrl} readOnly className="font-mono text-xs" /><Button variant="outline" size="icon" onClick={() => copy(webhookUrl, "Webhook copiado!")}><Copy className="w-4 h-4" /></Button></div><p className="text-xs text-muted-foreground mt-1">Use esta URL para configurar o webhook do bot no Telegram.</p></div>
+          <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20 text-sm"><p className="font-semibold text-telegram mb-2 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Como ativar</p><ol className="space-y-1 ml-5 list-decimal text-foreground/80"><li>Crie o bot no <strong>@BotFather</strong> e copie o token.</li><li>Adicione as variáveis de ambiente na Vercel.</li><li>Configure o webhook usando a URL acima.</li><li>Abra o bot e envie o comando de vínculo gerado pelo sistema.</li></ol></div>
         </Card>
 
         <Card className="p-6 shadow-soft border-border">
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="w-4 h-4 text-warning" />
-            <h3 className="font-display font-bold">Simulador</h3>
-          </div>
+          <div className="flex items-center gap-2 mb-3"><Sparkles className="w-4 h-4 text-warning" /><h3 className="font-display font-bold">Simulador</h3></div>
           <p className="text-xs text-muted-foreground mb-3">Teste a interpretação das frases antes de usar no Telegram.</p>
-          <div className="space-y-2">
-            <Input value={testMsg} onChange={e => setTestMsg(e.target.value)} placeholder="Ex: Gastei 50 no Uber" onKeyDown={e => e.key === "Enter" && handleTest()} />
-            <Button onClick={handleTest} className="w-full gradient-telegram text-telegram-foreground"><Zap className="w-3.5 h-3.5 mr-1.5" /> Interpretar</Button>
-          </div>
-          {testResult && (
-            <div className="mt-4 p-3 rounded-xl bg-secondary text-sm space-y-1.5 animate-fade-in">
-              <div className="flex justify-between"><span className="text-muted-foreground">Intenção</span><Badge variant="outline">{testResult.intent}</Badge></div>
-              {testResult.amount > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Valor</span><span className="font-semibold">{formatCurrency(testResult.amount)}</span></div>}
-              <div className="flex justify-between"><span className="text-muted-foreground">Categoria</span><span className="font-medium">{testResult.category}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">Confiança</span>
-                <span className={`font-semibold ${testResult.confidence >= 0.8 ? "text-success" : "text-warning"}`}>{(testResult.confidence * 100).toFixed(0)}%</span>
-              </div>
-            </div>
-          )}
-          <div className="mt-4 pt-4 border-t border-border">
-            <p className="text-xs font-medium text-muted-foreground mb-2">Exemplos de comandos</p>
-            <div className="flex flex-wrap gap-1.5">
-              {examples.map(e => (
-                <button key={e} onClick={() => { setTestMsg(e); }} className="text-xs px-2 py-1 rounded-full bg-secondary hover:bg-accent text-foreground/80">{e}</button>
-              ))}
-            </div>
-          </div>
+          <div className="space-y-2"><Input value={testMsg} onChange={e => setTestMsg(e.target.value)} placeholder="Ex: Gastei 50 no Uber" onKeyDown={e => e.key === "Enter" && handleTest()} /><Button onClick={handleTest} className="w-full gradient-telegram text-telegram-foreground"><Zap className="w-3.5 h-3.5 mr-1.5" /> Interpretar</Button></div>
+          {testResult && <div className="mt-4 p-3 rounded-xl bg-secondary text-sm space-y-1.5 animate-fade-in"><div className="flex justify-between"><span className="text-muted-foreground">Intenção</span><Badge variant="outline">{testResult.intent}</Badge></div>{testResult.amount > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Valor</span><span className="font-semibold">{formatCurrency(testResult.amount)}</span></div>}<div className="flex justify-between"><span className="text-muted-foreground">Categoria</span><span className="font-medium">{testResult.category}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Confiança</span><span className={`font-semibold ${testResult.confidence >= 0.8 ? "text-success" : "text-warning"}`}>{(testResult.confidence * 100).toFixed(0)}%</span></div></div>}
+          <div className="mt-4 pt-4 border-t border-border"><p className="text-xs font-medium text-muted-foreground mb-2">Exemplos de comandos</p><div className="flex flex-wrap gap-1.5">{examples.map(e => <button key={e} onClick={() => setTestMsg(e)} className="text-xs px-2 py-1 rounded-full bg-secondary hover:bg-accent text-foreground/80">{e}</button>)}</div></div>
         </Card>
       </div>
 
       <Card className="p-6 shadow-soft border-border">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="font-display font-bold text-lg">Próximo teste</h3>
-            <p className="text-xs text-muted-foreground">Depois de configurar o webhook, envie uma mensagem real ao bot.</p>
-          </div>
-          <Badge variant="outline">Telegram real</Badge>
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div><h3 className="font-display font-bold text-lg">Testes de notificação</h3><p className="text-xs text-muted-foreground">Execute testes reais pelo Telegram sem abrir URLs manualmente.</p></div>
+          <Badge variant="outline">{connected ? "Telegram conectado" : "Conecte primeiro"}</Badge>
         </div>
-        <div className="p-6 rounded-2xl bg-secondary/40 text-sm text-muted-foreground">
-          Exemplo: <code className="bg-card px-2 py-1 rounded text-xs">gastei 45 no mercado</code>. Se estiver vinculado, a transação aparecerá em Transações com origem Telegram.
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("reminders")}><BellRing className="w-4 h-4 mr-2" /> {testingNotification === "reminders" ? "Testando..." : "Testar lembretes"}</Button>
+          <Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("weekly-summary")}><CalendarClock className="w-4 h-4 mr-2" /> {testingNotification === "weekly-summary" ? "Enviando..." : "Enviar resumo agora"}</Button>
         </div>
+      </Card>
+
+      <Card className="p-6 shadow-soft border-border">
+        <div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold text-lg">Próximo teste</h3><p className="text-xs text-muted-foreground">Depois de configurar o webhook, envie uma mensagem real ao bot.</p></div><Badge variant="outline">Telegram real</Badge></div>
+        <div className="p-6 rounded-2xl bg-secondary/40 text-sm text-muted-foreground">Exemplo: <code className="bg-card px-2 py-1 rounded text-xs">gastei 45 no mercado</code>. Se estiver vinculado, a transação aparecerá em Transações com origem Telegram.</div>
       </Card>
     </div>
   );
