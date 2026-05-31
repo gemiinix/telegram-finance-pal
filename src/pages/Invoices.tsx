@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CreditCard, CalendarDays, CheckCircle2, ReceiptText } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { CreditCard, CalendarDays, CheckCircle2, ReceiptText, ChevronDown, ListChecks, X } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -39,6 +41,7 @@ type InvoiceGroup = {
 
 const formatDate = (value?: string | null) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR") : "-";
 const formatMonth = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+const monthInputValue = (value: string) => value.slice(0, 7);
 
 const getStorageLogoUrl = (bank: BankLogo | null) => {
   if (!bank) return "";
@@ -107,6 +110,8 @@ const recalculateAccountBalances = async (userId: string) => {
 const Invoices = () => {
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [selectedMonth, setSelectedMonth] = useState("");
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
@@ -155,6 +160,15 @@ const Invoices = () => {
     return Array.from(groups.values()).sort((a, b) => b.invoiceMonth.localeCompare(a.invoiceMonth) || a.account.name.localeCompare(b.account.name));
   }, [accounts, transactions]);
 
+  const filteredInvoices = useMemo(() => {
+    if (!selectedMonth) return invoices;
+    return invoices.filter((invoice) => monthInputValue(invoice.invoiceMonth) === selectedMonth);
+  }, [invoices, selectedMonth]);
+
+  const toggleExpanded = (key: string) => {
+    setExpandedKeys((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
+  };
+
   const markInvoiceAsPaid = async (invoice: InvoiceGroup) => {
     try {
       const { data: userData } = await supabase.auth.getUser();
@@ -179,6 +193,22 @@ const Invoices = () => {
         </div>
       </div>
 
+      <Card className="p-4 shadow-soft border-border">
+        <div className="flex items-center gap-2 mb-3">
+          <CalendarDays className="w-4 h-4 text-primary" />
+          <h3 className="font-display font-bold">Filtro de fatura</h3>
+        </div>
+        <div className="grid sm:grid-cols-[minmax(220px,320px)_auto] gap-3 items-end">
+          <div>
+            <Label className="text-xs">Mês/Ano</Label>
+            <Input type="month" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)} className="mt-1.5" />
+          </div>
+          <Button type="button" variant="outline" onClick={() => setSelectedMonth("")} disabled={!selectedMonth}>
+            <X className="w-4 h-4 mr-2" /> Limpar filtro
+          </Button>
+        </div>
+      </Card>
+
       {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">{message}</Card>}
       {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando faturas...</Card>}
 
@@ -190,20 +220,21 @@ const Invoices = () => {
         </Card>
       )}
 
-      {!loading && accounts.length > 0 && invoices.length === 0 && (
+      {!loading && accounts.length > 0 && filteredInvoices.length === 0 && (
         <Card className="p-8 text-center shadow-soft border-border">
           <ReceiptText className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
           <p className="font-semibold">Nenhuma fatura encontrada.</p>
-          <p className="text-sm text-muted-foreground mt-1">Compras no cartão aparecerão aqui automaticamente.</p>
+          <p className="text-sm text-muted-foreground mt-1">{selectedMonth ? "Não há faturas para o mês selecionado." : "Compras no cartão aparecerão aqui automaticamente."}</p>
         </Card>
       )}
 
-      <div className="grid lg:grid-cols-2 gap-4">
-        {invoices.map((invoice) => {
+      <div className="grid lg:grid-cols-2 gap-4 items-start">
+        {filteredInvoices.map((invoice) => {
           const detected = detectBankLogo(invoice.account.name);
           const displayName = detected?.label || invoice.account.name;
+          const isExpanded = expandedKeys.includes(invoice.key);
           return (
-            <Card key={invoice.key} className="p-5 shadow-soft border-border">
+            <Card key={invoice.key} className="p-5 shadow-soft border-border overflow-hidden">
               <div className="flex items-start justify-between gap-3 mb-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-3">
@@ -224,28 +255,41 @@ const Invoices = () => {
                 <div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div>
               </div>
 
-              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
-                <CalendarDays className="w-4 h-4" />
-                <span>Vencimento: {formatDate(invoice.dueDate)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground mb-4">
+                <div className="flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4" />
+                  <span>Vencimento: {formatDate(invoice.dueDate)}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleExpanded(invoice.key)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80 transition-colors"
+                >
+                  <ListChecks className="w-3.5 h-3.5" />
+                  {isExpanded ? "Ocultar compras" : `Ver compras (${invoice.transactions.length})`}
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${isExpanded ? "rotate-180" : ""}`} />
+                </button>
               </div>
 
-              <div className="space-y-2 max-h-64 overflow-auto pr-1">
-                {invoice.transactions.map((transaction) => (
-                  <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-secondary/40 px-3 py-2 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-medium truncate">{transaction.description}</p>
-                      <p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p>
+              <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-72 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}>
+                <div className="space-y-2 max-h-64 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2 pr-1">
+                  {invoice.transactions.map((transaction) => (
+                    <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{transaction.description}</p>
+                        <p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p>
+                      </div>
+                      <div className="text-right flex-shrink-0 ml-3">
+                        <p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p>
+                        <p className={`text-xs ${transaction.paid ? "text-success" : "text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</p>
+                      </div>
                     </div>
-                    <div className="text-right flex-shrink-0 ml-3">
-                      <p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p>
-                      <p className={`text-xs ${transaction.paid ? "text-success" : "text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</p>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
 
               {!invoice.paid && (
-                <Button type="button" onClick={() => markInvoiceAsPaid(invoice)} className="mt-4 w-full gradient-primary text-primary-foreground shadow-glow">
+                <Button type="button" onClick={() => markInvoiceAsPaid(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow">
                   <CheckCircle2 className="w-4 h-4 mr-2" /> Marcar fatura como paga
                 </Button>
               )}
