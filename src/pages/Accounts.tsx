@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -76,6 +76,47 @@ const rgbToHex = (r: number, g: number, b: number) =>
 const rgba = (hex: string, alpha: number) => {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+const rgbToHsl = (hex: string) => {
+  const { r, g, b } = hexToRgb(hex);
+  const red = r / 255;
+  const green = g / 255;
+  const blue = b / 255;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case red:
+        h = (green - blue) / d + (green < blue ? 6 : 0);
+        break;
+      case green:
+        h = (blue - red) / d + 2;
+        break;
+      default:
+        h = (red - green) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  return {
+    h: Math.round(h * 360),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100),
+  };
+};
+
+const colorTone = (hex: string, lightness: number, alpha = 1) => {
+  const { h, s } = rgbToHsl(hex);
+  const safeSaturation = Math.max(32, Math.min(88, s));
+  return `hsl(${h} ${safeSaturation}% ${lightness}% / ${alpha})`;
 };
 
 const useDominantLogoColor = (logoUrl: string, fallbackColor: string) => {
@@ -157,7 +198,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   if (logoUrl && !failed) {
     return (
-      <div className="w-12 h-12 rounded-xl bg-white border border-white/70 overflow-hidden shadow-soft flex-shrink-0">
+      <div className="w-12 h-12 rounded-xl border border-white/45 overflow-hidden shadow-soft flex-shrink-0" style={{ backgroundColor: colorTone(color, 88) }}>
         <img
           src={logoUrl}
           alt={`Logo ${detected?.label || account.name}`}
@@ -170,7 +211,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   if (detected) {
     return (
-      <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: rgba(color, 0.18), color }}>
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: colorTone(color, 86), color: colorTone(color, 28) }}>
         {getInitials(detected.label)}
       </div>
     );
@@ -178,41 +219,44 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
   const Icon = iconMap[account.type] || Wallet;
   return (
-    <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: rgba(color, 0.18) }}>
-      <Icon className="w-5 h-5" style={{ color }} />
+    <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: colorTone(color, 86) }}>
+      <Icon className="w-5 h-5" style={{ color: colorTone(color, 28) }} />
     </div>
   );
 };
 
-const AccountCard = ({ account, onEdit }: { account: AccountRow; onEdit: (account: AccountRow) => void }) => {
+const AccountCard = ({ account, onEdit, onDelete }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void }) => {
   const detected = detectBankLogo(account.name);
   const logoUrl = getStorageLogoUrl(detected);
   const fallbackColor = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
   const dominantColor = useDominantLogoColor(logoUrl, fallbackColor);
   const balance = Number(account.current_balance || 0);
 
-  const cardBackground = `linear-gradient(135deg, ${rgba(dominantColor, 0.40)} 0%, ${rgba(dominantColor, 0.24)} 42%, ${rgba(dominantColor, 0.10)} 72%, rgba(255,255,255,0.96) 100%)`;
+  const cardBackground = `linear-gradient(135deg, ${colorTone(dominantColor, 92)} 0%, ${colorTone(dominantColor, 84)} 48%, ${colorTone(dominantColor, 74)} 100%)`;
 
   return (
     <Card
-      className="p-5 shadow-soft border-border hover:shadow-card transition-all overflow-hidden"
-      style={{ background: cardBackground }}
+      className="p-5 shadow-soft hover:shadow-card transition-all overflow-hidden"
+      style={{ background: cardBackground, borderColor: rgba(dominantColor, 0.24) }}
     >
       <div className="flex items-start justify-between mb-4">
         <AccountLogo account={account} logoUrl={logoUrl} color={dominantColor} />
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground uppercase bg-white/45 backdrop-blur-sm rounded-full px-2 py-1">
+          <span className="text-xs text-muted-foreground uppercase backdrop-blur-sm rounded-full px-2 py-1" style={{ backgroundColor: colorTone(dominantColor, 96, 0.65) }}>
             {accountTypes.find((item) => item.value === account.type)?.label || account.type}
           </span>
-          <button type="button" onClick={() => onEdit(account)} className="p-2 rounded-lg hover:bg-white/55" title="Editar conta">
+          <button type="button" onClick={() => onEdit(account)} className="p-2 rounded-lg" style={{ backgroundColor: colorTone(dominantColor, 96, 0.45) }} title="Editar conta">
             <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+          </button>
+          <button type="button" onClick={() => onDelete(account)} className="p-2 rounded-lg" style={{ backgroundColor: colorTone(dominantColor, 96, 0.45) }} title="Excluir conta">
+            <Trash2 className="w-3.5 h-3.5 text-destructive" />
           </button>
         </div>
       </div>
       <p className="font-semibold">{detected?.label || account.name}</p>
       {detected && account.name !== detected.label && <p className="text-xs text-muted-foreground mt-0.5">{account.name}</p>}
       <p className={`font-display text-2xl font-bold mt-1 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
-      <div className="mt-3 h-1 rounded-full" style={{ backgroundColor: rgba(dominantColor, 0.20) }}>
+      <div className="mt-3 h-1 rounded-full" style={{ backgroundColor: colorTone(dominantColor, 94) }}>
         <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: dominantColor }} />
       </div>
     </Card>
@@ -358,6 +402,51 @@ const Accounts = () => {
     }
   };
 
+  const deleteAccount = async (account: AccountRow) => {
+    setMessage("");
+
+    const confirmed = window.confirm(`Excluir a conta "${account.name}"? Essa ação não pode ser desfeita.`);
+    if (!confirmed) return;
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) throw new Error("Usuário não autenticado.");
+
+      const { data: linkedTransactions, error: txError } = await supabase
+        .from("transactions")
+        .select("id")
+        .eq("user_id", userData.user.id)
+        .or(`account_id.eq.${account.id},transfer_account_id.eq.${account.id}`)
+        .limit(1);
+
+      if (txError) throw txError;
+
+      if (linkedTransactions && linkedTransactions.length > 0) {
+        const text = "Não é possível excluir uma conta que já possui transações. Edite o nome/saldo da conta ou remova as transações vinculadas antes.";
+        setMessage(text);
+        toast.error(text);
+        return;
+      }
+
+      const { error } = await supabase
+        .from("accounts")
+        .delete()
+        .eq("id", account.id)
+        .eq("user_id", userData.user.id);
+
+      if (error) throw error;
+
+      if (editingId === account.id) resetForm();
+      toast.success("Conta excluída com sucesso!");
+      await loadAccounts();
+    } catch (error: any) {
+      const text = error?.message || "Não foi possível excluir a conta.";
+      setMessage(text);
+      toast.error(text);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-7xl">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
@@ -387,7 +476,7 @@ const Accounts = () => {
             </div>
             {detectedBank && (
               <div className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm overflow-hidden">
-                <div className="w-7 h-7 rounded-lg overflow-hidden bg-white border border-border flex-shrink-0">
+                <div className="w-7 h-7 rounded-lg overflow-hidden border border-border flex-shrink-0" style={{ backgroundColor: colorTone(detectedBank.color, 90) }}>
                   <img src={detectedPreviewUrl} alt={detectedBank.label} className="w-full h-full object-cover rounded-lg" />
                 </div>
                 <span className="font-medium">{detectedBank.label}</span>
@@ -435,7 +524,7 @@ const Accounts = () => {
       ) : accounts.length === 0 ? null : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {accounts.map((account) => (
-            <AccountCard key={account.id} account={account} onEdit={startEdit} />
+            <AccountCard key={account.id} account={account} onEdit={startEdit} onDelete={deleteAccount} />
           ))}
         </div>
       )}
