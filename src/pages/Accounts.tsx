@@ -62,15 +62,102 @@ const getInitials = (name: string) =>
     .map((part) => part[0]?.toUpperCase())
     .join("") || "?";
 
-const AccountLogo = ({ account }: { account: AccountRow }) => {
+const hexToRgb = (hex: string) => {
+  const clean = hex.replace("#", "");
+  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  const value = Number.parseInt(full, 16);
+  if (Number.isNaN(value)) return { r: 59, g: 130, b: 246 };
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+};
+
+const rgbToHex = (r: number, g: number, b: number) =>
+  `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+
+const rgba = (hex: string, alpha: number) => {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+const useDominantLogoColor = (logoUrl: string, fallbackColor: string) => {
+  const [color, setColor] = useState(fallbackColor);
+
+  useEffect(() => {
+    if (!logoUrl) {
+      setColor(fallbackColor);
+      return;
+    }
+
+    let cancelled = false;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.src = `${logoUrl}${logoUrl.includes("?") ? "&" : "?"}v=dominant`;
+
+    image.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        const size = 48;
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext("2d");
+        if (!context) return;
+
+        context.drawImage(image, 0, 0, size, size);
+        const pixels = context.getImageData(0, 0, size, size).data;
+        const buckets = new Map<string, { r: number; g: number; b: number; count: number }>();
+
+        for (let i = 0; i < pixels.length; i += 16) {
+          const r = pixels[i];
+          const g = pixels[i + 1];
+          const b = pixels[i + 2];
+          const a = pixels[i + 3];
+
+          if (a < 80) continue;
+          if (r > 238 && g > 238 && b > 238) continue;
+          if (r < 18 && g < 18 && b < 18) continue;
+
+          const key = `${Math.round(r / 24) * 24},${Math.round(g / 24) * 24},${Math.round(b / 24) * 24}`;
+          const current = buckets.get(key) || { r: 0, g: 0, b: 0, count: 0 };
+          current.r += r;
+          current.g += g;
+          current.b += b;
+          current.count += 1;
+          buckets.set(key, current);
+        }
+
+        const dominant = [...buckets.values()].sort((a, b) => b.count - a.count)[0];
+        if (!dominant || cancelled) return;
+
+        setColor(
+          rgbToHex(
+            Math.round(dominant.r / dominant.count),
+            Math.round(dominant.g / dominant.count),
+            Math.round(dominant.b / dominant.count)
+          )
+        );
+      } catch {
+        if (!cancelled) setColor(fallbackColor);
+      }
+    };
+
+    image.onerror = () => {
+      if (!cancelled) setColor(fallbackColor);
+    };
+
+    return () => {
+      cancelled = true;
+    };
+  }, [logoUrl, fallbackColor]);
+
+  return color;
+};
+
+const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl: string; color: string }) => {
   const detected = detectBankLogo(account.name);
-  const logoUrl = getStorageLogoUrl(detected);
-  const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
   const [failed, setFailed] = useState(false);
 
   if (logoUrl && !failed) {
     return (
-      <div className="w-12 h-12 rounded-xl bg-white border border-border overflow-hidden shadow-soft flex-shrink-0">
+      <div className="w-12 h-12 rounded-xl bg-white border border-white/70 overflow-hidden shadow-soft flex-shrink-0">
         <img
           src={logoUrl}
           alt={`Logo ${detected?.label || account.name}`}
@@ -83,7 +170,7 @@ const AccountLogo = ({ account }: { account: AccountRow }) => {
 
   if (detected) {
     return (
-      <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: `${color}20`, color }}>
+      <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: rgba(color, 0.18), color }}>
         {getInitials(detected.label)}
       </div>
     );
@@ -91,9 +178,44 @@ const AccountLogo = ({ account }: { account: AccountRow }) => {
 
   const Icon = iconMap[account.type] || Wallet;
   return (
-    <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${color}20` }}>
+    <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: rgba(color, 0.18) }}>
       <Icon className="w-5 h-5" style={{ color }} />
     </div>
+  );
+};
+
+const AccountCard = ({ account, onEdit }: { account: AccountRow; onEdit: (account: AccountRow) => void }) => {
+  const detected = detectBankLogo(account.name);
+  const logoUrl = getStorageLogoUrl(detected);
+  const fallbackColor = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
+  const dominantColor = useDominantLogoColor(logoUrl, fallbackColor);
+  const balance = Number(account.current_balance || 0);
+
+  const cardBackground = `linear-gradient(135deg, ${rgba(dominantColor, 0.40)} 0%, ${rgba(dominantColor, 0.24)} 42%, ${rgba(dominantColor, 0.10)} 72%, rgba(255,255,255,0.96) 100%)`;
+
+  return (
+    <Card
+      className="p-5 shadow-soft border-border hover:shadow-card transition-all overflow-hidden"
+      style={{ background: cardBackground }}
+    >
+      <div className="flex items-start justify-between mb-4">
+        <AccountLogo account={account} logoUrl={logoUrl} color={dominantColor} />
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground uppercase bg-white/45 backdrop-blur-sm rounded-full px-2 py-1">
+            {accountTypes.find((item) => item.value === account.type)?.label || account.type}
+          </span>
+          <button type="button" onClick={() => onEdit(account)} className="p-2 rounded-lg hover:bg-white/55" title="Editar conta">
+            <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+          </button>
+        </div>
+      </div>
+      <p className="font-semibold">{detected?.label || account.name}</p>
+      {detected && account.name !== detected.label && <p className="text-xs text-muted-foreground mt-0.5">{account.name}</p>}
+      <p className={`font-display text-2xl font-bold mt-1 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
+      <div className="mt-3 h-1 rounded-full" style={{ backgroundColor: rgba(dominantColor, 0.20) }}>
+        <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: dominantColor }} />
+      </div>
+    </Card>
   );
 };
 
@@ -312,31 +434,9 @@ const Accounts = () => {
         </Card>
       ) : accounts.length === 0 ? null : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {accounts.map((account) => {
-            const detected = detectBankLogo(account.name);
-            const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
-            const balance = Number(account.current_balance || 0);
-
-            return (
-              <Card key={account.id} className="p-5 shadow-soft border-border hover:shadow-card transition-all">
-                <div className="flex items-start justify-between mb-4">
-                  <AccountLogo account={account} />
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground uppercase">{accountTypes.find((item) => item.value === account.type)?.label || account.type}</span>
-                    <button type="button" onClick={() => startEdit(account)} className="p-2 rounded-lg hover:bg-secondary" title="Editar conta">
-                      <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
-                    </button>
-                  </div>
-                </div>
-                <p className="font-semibold">{detected?.label || account.name}</p>
-                {detected && account.name !== detected.label && <p className="text-xs text-muted-foreground mt-0.5">{account.name}</p>}
-                <p className={`font-display text-2xl font-bold mt-1 ${balance < 0 ? "text-destructive" : ""}`}>{formatCurrency(balance)}</p>
-                <div className="mt-3 h-1 rounded-full" style={{ backgroundColor: `${color}30` }}>
-                  <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: color }} />
-                </div>
-              </Card>
-            );
-          })}
+          {accounts.map((account) => (
+            <AccountCard key={account.id} account={account} onEdit={startEdit} />
+          ))}
         </div>
       )}
     </div>
