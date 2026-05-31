@@ -10,14 +10,12 @@ import { supabase } from "@/lib/supabase";
 import { ensureProfile } from "@/lib/profile";
 
 type NotificationSettings = {
-  budget_alerts_enabled: boolean;
   bill_reminders_enabled: boolean;
   weekly_telegram_summary_enabled: boolean;
   email_notifications_enabled: boolean;
 };
 
 const defaultNotificationSettings: NotificationSettings = {
-  budget_alerts_enabled: true,
   bill_reminders_enabled: true,
   weekly_telegram_summary_enabled: true,
   email_notifications_enabled: false,
@@ -49,7 +47,7 @@ const Settings = () => {
 
         const { data, error } = await supabase
           .from("notification_settings")
-          .select("budget_alerts_enabled, bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
+          .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
           .eq("user_id", userData.user.id)
           .maybeSingle();
 
@@ -60,8 +58,8 @@ const Settings = () => {
         } else {
           const { data: created, error: insertError } = await supabase
             .from("notification_settings")
-            .insert({ user_id: userData.user.id, ...defaultNotificationSettings })
-            .select("budget_alerts_enabled, bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
+            .insert({ user_id: userData.user.id, ...defaultNotificationSettings, budget_alerts_enabled: false })
+            .select("bill_reminders_enabled, weekly_telegram_summary_enabled, email_notifications_enabled")
             .single();
 
           if (insertError) throw insertError;
@@ -104,7 +102,8 @@ const Settings = () => {
 
   const updateNotificationSetting = async (key: keyof NotificationSettings, value: boolean) => {
     const previous = notificationSettings;
-    setNotificationSettings((current) => ({ ...current, [key]: value }));
+    const nextSettings = { ...notificationSettings, [key]: value };
+    setNotificationSettings(nextSettings);
     setSavingNotification(key);
 
     try {
@@ -114,7 +113,7 @@ const Settings = () => {
 
       const { error } = await supabase
         .from("notification_settings")
-        .upsert({ user_id: userData.user.id, ...notificationSettings, [key]: value }, { onConflict: "user_id" });
+        .upsert({ user_id: userData.user.id, ...nextSettings, budget_alerts_enabled: false }, { onConflict: "user_id" });
 
       if (error) throw error;
       toast.success("Preferência de notificação salva.");
@@ -127,10 +126,9 @@ const Settings = () => {
   };
 
   const notificationItems: Array<{ key: keyof NotificationSettings; title: string; desc: string }> = [
-    { key: "budget_alerts_enabled", title: "Alertas de orçamento", desc: "Quando atingir 70%, 90% e 100%" },
-    { key: "bill_reminders_enabled", title: "Lembretes de contas", desc: "Avisos antes do vencimento" },
-    { key: "weekly_telegram_summary_enabled", title: "Resumo semanal via Telegram", desc: "Toda segunda às 9h" },
-    { key: "email_notifications_enabled", title: "E-mail de confirmação", desc: "Receber por e-mail" },
+    { key: "bill_reminders_enabled", title: "Lembretes de contas e faturas", desc: "Avisos antes do vencimento via Telegram" },
+    { key: "weekly_telegram_summary_enabled", title: "Resumo semanal via Telegram", desc: "Resumo financeiro semanal automático" },
+    { key: "email_notifications_enabled", title: "E-mail de confirmação", desc: "Receber confirmações por e-mail" },
   ];
 
   return (
