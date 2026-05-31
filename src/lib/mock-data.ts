@@ -24,27 +24,10 @@ export interface Transaction {
   description: string;
   categoryId: string;
   accountId: string;
-  date: string; // ISO
+  date: string;
   paymentMethod: string;
   notes?: string;
   source: TxSource;
-}
-
-export interface Goal {
-  id: string;
-  name: string;
-  target: number;
-  current: number;
-  deadline: string;
-  icon: string;
-}
-
-export interface Budget {
-  id: string;
-  categoryId: string;
-  limit: number;
-  spent: number;
-  month: string; // YYYY-MM
 }
 
 export interface TelegramMessage {
@@ -78,8 +61,6 @@ export const categories: Category[] = [
 
 export const accounts: Account[] = [];
 export const transactions: Transaction[] = [];
-export const goals: Goal[] = [];
-export const budgets: Budget[] = [];
 export const telegramMessages: TelegramMessage[] = [];
 
 export const formatCurrency = (n: number) =>
