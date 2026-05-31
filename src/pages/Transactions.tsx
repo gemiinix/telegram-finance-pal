@@ -58,6 +58,7 @@ const Transactions = () => {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram" | "paid" | "pending">("all");
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("month");
@@ -157,7 +158,6 @@ const Transactions = () => {
     }
 
     const userId = userData.user.id;
-
     const accountsResult = await supabase.from("accounts").select("id, name, initial_balance, current_balance").eq("user_id", userId).order("created_at", { ascending: true });
 
     let categoriesResult = await supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId).order("name", { ascending: true });
@@ -257,6 +257,7 @@ const Transactions = () => {
       await recalculateAccountBalances(userData.user.id);
       toast.success(editingId ? "Transação atualizada com sucesso!" : "Transação salva com sucesso!");
       resetForm();
+      setFormOpen(false);
       await loadData();
     } catch (error: any) {
       const text = error?.message || "Não foi possível salvar a transação.";
@@ -372,10 +373,22 @@ const Transactions = () => {
         </div>
       )}
 
-      <Card className="p-5 shadow-soft border-border">
-        <div className="mb-4 flex items-center gap-2"><Plus className="w-4 h-4 text-primary" /><h2 className="font-display font-bold text-lg">Nova transação</h2></div>
-        {!editingId && transactionForm}
-        {editingId && !editOpen && <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">Há uma transação em edição. Use a janela aberta ou clique em cancelar.</div>}
+      <Card className="shadow-soft border-border overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setFormOpen((open) => !open)}
+          className="w-full p-5 flex items-center gap-2 text-left hover:bg-secondary/40 transition-colors"
+          aria-expanded={formOpen}
+        >
+          <Plus className={`w-4 h-4 text-primary transition-transform duration-500 ${formOpen ? "rotate-[225deg]" : "rotate-0"}`} />
+          <h2 className="font-display font-bold text-lg">Nova transação</h2>
+        </button>
+        <div className={`transition-all duration-500 ease-in-out ${formOpen ? "max-h-[520px] opacity-100" : "max-h-0 opacity-0"} overflow-hidden`}>
+          <div className="px-5 pb-5">
+            {!editingId && transactionForm}
+            {editingId && !editOpen && <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">Há uma transação em edição. Use a janela aberta ou clique em cancelar.</div>}
+          </div>
+        </div>
       </Card>
 
       <Card className="p-4 shadow-soft border-border">
