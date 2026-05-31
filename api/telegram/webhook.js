@@ -4,64 +4,16 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null;
 
-const supabase = supabaseUrl && supabaseServiceKey
-  ? createClient(supabaseUrl, supabaseServiceKey)
-  : null;
+const normalize = (v = "") => String(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s/.-]/g, " ").replace(/\s+/g, " ").trim();
+const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace(".", ",")}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const addMonths = (date, n) => { const d = new Date(date); d.setMonth(d.getMonth() + n); return d; };
+const monthStart = (date) => new Date(date.getFullYear(), date.getMonth(), 1).toISOString().slice(0, 10);
 
-const normalize = (value = "") =>
-  value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const parseAmount = (text) => {
-  const match = text.match(/(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)/i);
-  if (!match) return 0;
-  return Number(match[1].replace(",", "."));
-};
-
-const formatMoney = (value) => `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
-
-const detectType = (text) => {
-  const lower = normalize(text);
-  if (/\b(recebi|ganhei|caiu|salario|freelance|pix recebido)\b/.test(lower)) return "income";
-  if (/\b(gastei|paguei|comprei|debito|boleto|aluguel)\b/.test(lower)) return "expense";
-  return "expense";
-};
-
-const detectCategoryName = (text, type) => {
-  const lower = normalize(text);
-  if (type === "income") {
-    if (/freelance|freela/.test(lower)) return "Freelance";
-    if (/investimento|dividendo|rendimento/.test(lower)) return "Investimentos";
-    return "Salário";
-  }
-
-  if (/mercado|supermercado|feira|hortifruti/.test(lower)) return "Mercado";
-  if (/almoco|janta|restaurante|lanche|ifood|comida|pizza/.test(lower)) return "Alimentação";
-  if (/uber|99|onibus|metro|gasolina|combustivel|transporte/.test(lower)) return "Transporte";
-  if (/aluguel|condominio|luz|agua|internet|energia/.test(lower)) return "Moradia";
-  if (/farmacia|remedio|consulta|medico|saude/.test(lower)) return "Saúde";
-  if (/netflix|spotify|prime|assinatura|hbo|disney/.test(lower)) return "Assinaturas";
-  if (/cinema|jogo|lazer|bar|show/.test(lower)) return "Lazer";
-  return "Outros";
-};
-
-const cleanDescription = (text) => {
-  return text
-    .replace(/(?:r\$\s*)?\d+(?:[.,]\d{1,2})?/i, "")
-    .replace(/\b(gastei|paguei|comprei|recebi|ganhei|de|no|na|em|com|cartao|cartão|credito|crédito|debito|débito)\b/gi, "")
-    .replace(/\s+/g, " ")
-    .trim() || text.trim();
-};
-
-const sendTelegramMessage = async (chatId, text) => {
+const send = async (chatId, text) => {
   if (!telegramBotToken) return;
-
   await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -69,273 +21,221 @@ const sendTelegramMessage = async (chatId, text) => {
   });
 };
 
-const recalculateAccountBalances = async (userId) => {
-  const [accountsResult, transactionsResult] = await Promise.all([
-    supabase.from("accounts").select("id, initial_balance").eq("user_id", userId),
-    supabase
-      .from("transactions")
-      .select("id, type, amount, account_id")
-      .eq("user_id", userId)
-      .in("type", ["income", "expense"]),
-  ]);
-
-  if (accountsResult.error) throw accountsResult.error;
-  if (transactionsResult.error) throw transactionsResult.error;
-
-  await Promise.all((accountsResult.data || []).map((account) => {
-    const movementTotal = (transactionsResult.data || [])
-      .filter((transaction) => transaction.account_id === account.id)
-      .reduce((sum, transaction) => {
-        const value = Number(transaction.amount || 0);
-        return transaction.type === "income" ? sum + value : sum - value;
-      }, 0);
-
-    return supabase
-      .from("accounts")
-      .update({ current_balance: Number(account.initial_balance || 0) + movementTotal })
-      .eq("id", account.id)
-      .eq("user_id", userId);
-  }));
+const parseAmount = (text) => {
+  const clean = String(text || "").replace(/\b\d{1,2}\s*x\b/gi, "");
+  const m = clean.match(/(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)/i);
+  return m ? Number(m[1].replace(",", ".")) : 0;
 };
 
-const getAccounts = async (userId) => {
-  const { data, error } = await supabase
-    .from("accounts")
-    .select("id, name")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true });
+const parseInstallments = (text) => {
+  const m = normalize(text).match(/(?:em\s*)?(\d{1,2})\s*x\b|parcelad[ao]?\s*(?:em\s*)?(\d{1,2})|(?:em\s*)?(\d{1,2})\s*vezes/);
+  const n = Number(m?.[1] || m?.[2] || m?.[3] || 1);
+  return n > 1 ? Math.min(n, 36) : 1;
+};
 
+const parseDate = (text) => {
+  const lower = normalize(text);
+  if (/\bhoje\b/.test(lower)) return today();
+  const m = lower.match(/(?:dia\s*)?(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?/);
+  if (!m) return today();
+  let y = m[3] ? Number(m[3]) : new Date().getFullYear();
+  if (y < 100) y += 2000;
+  const d = new Date(y, Number(m[2]) - 1, Number(m[1]));
+  return Number.isNaN(d.getTime()) ? today() : d.toISOString().slice(0, 10);
+};
+
+const invoiceMonth = (purchaseDate, closingDay, index) => {
+  const base = new Date(`${purchaseDate}T12:00:00`);
+  const first = closingDay && base.getDate() > Number(closingDay) ? addMonths(base, 1) : base;
+  return monthStart(addMonths(first, index));
+};
+
+const dueDate = (invoiceMonthIso, dueDay) => {
+  if (!dueDay) return null;
+  const d = new Date(`${invoiceMonthIso}T12:00:00`);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return new Date(d.getFullYear(), d.getMonth(), Math.min(Number(dueDay), last)).toISOString().slice(0, 10);
+};
+
+const detectType = (text) => /\b(recebi|ganhei|caiu|salario|freelance|pix recebido)\b/.test(normalize(text)) ? "income" : "expense";
+const detectCategory = (text, type) => {
+  const l = normalize(text);
+  if (type === "income") return /freela|freelance/.test(l) ? "Freelance" : /investimento|dividendo|rendimento/.test(l) ? "Investimentos" : "Salário";
+  if (/mercado|supermercado|feira|hortifruti/.test(l)) return "Mercado";
+  if (/almoco|janta|restaurante|lanche|ifood|comida|pizza/.test(l)) return "Alimentação";
+  if (/uber|99|onibus|metro|gasolina|combustivel|transporte/.test(l)) return "Transporte";
+  if (/aluguel|condominio|luz|agua|internet|energia/.test(l)) return "Moradia";
+  if (/farmacia|remedio|consulta|medico|saude/.test(l)) return "Saúde";
+  if (/netflix|spotify|prime|assinatura|hbo|disney/.test(l)) return "Assinaturas";
+  if (/cinema|jogo|lazer|bar|show/.test(l)) return "Lazer";
+  return "Outros";
+};
+
+const cleanDescription = (text) => String(text || "")
+  .replace(/(?:r\$\s*)?\d+(?:[.,]\d{1,2})?/i, "")
+  .replace(/(?:em\s*)?\d{1,2}\s*x\b/gi, "")
+  .replace(/parcelad[ao]?\s*(?:em\s*)?\d{1,2}/gi, "")
+  .replace(/(?:em\s*)?\d{1,2}\s*vezes/gi, "")
+  .replace(/(?:no\s*)?dia\s*\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?/gi, "")
+  .replace(/\b(gastei|paguei|comprei|compra|recebi|ganhei|de|no|na|em|com|cartao|cartão|credito|crédito|debito|débito|hoje)\b/gi, "")
+  .replace(/\s+/g, " ").trim() || "Lançamento";
+
+const getAccounts = async (userId) => {
+  const { data, error } = await supabase.from("accounts").select("id, name, type, statement_closing_day, payment_due_day").eq("user_id", userId).order("created_at", { ascending: true });
   if (error) throw error;
   return data || [];
 };
 
-const detectAccountFromText = (text, accounts) => {
-  const normalizedText = normalize(text);
-  if (!accounts.length) return null;
-
-  const bankAliases = {
-    nubank: ["nubank", "nu bank", "roxinho", "nu"],
-    santander: ["santander"],
-    itau: ["itau", "itaú"],
-    bradesco: ["bradesco"],
-    inter: ["inter", "banco inter"],
-    caixa: ["caixa"],
-    bb: ["banco do brasil", "bb"],
-    c6: ["c6", "c6 bank"],
-    picpay: ["picpay", "pic pay"],
-    mercadopago: ["mercado pago", "mercadopago"],
-    porto: ["porto", "porto seguro"],
-    shopee: ["shopee", "shopee pay"],
-  };
-
-  const scored = accounts
-    .map((account, index) => {
-      const normalizedName = normalize(account.name);
-      const nameParts = normalizedName.split(" ").filter((part) => part.length >= 3);
-      let score = 0;
-
-      if (normalizedName && normalizedText.includes(normalizedName)) score += 100;
-
-      nameParts.forEach((part) => {
-        if (normalizedText.includes(part)) score += 20;
-      });
-
-      Object.entries(bankAliases).forEach(([bankKey, aliases]) => {
-        const accountMatchesBank = normalizedName.includes(bankKey) || aliases.some((alias) => normalizedName.includes(normalize(alias)));
-        const textMatchesBank = aliases.some((alias) => normalizedText.includes(normalize(alias)));
-        if (accountMatchesBank && textMatchesBank) score += 80;
-      });
-
-      if (/\b(cartao|credito|debito)\b/.test(normalizedText) && /\b(cartao|credito|debito)\b/.test(normalizedName)) score += 15;
-
-      return { account, score, index };
-    })
-    .sort((a, b) => b.score - a.score || a.index - b.index);
-
-  return scored[0]?.score > 0 ? scored[0].account : accounts[0];
+const findAccount = (text, accounts) => {
+  const t = normalize(text);
+  const aliases = { nubank: ["nubank", "nu bank", "nu"], santander: ["santander"], itau: ["itau"], bradesco: ["bradesco"], inter: ["inter"], caixa: ["caixa"], bb: ["banco do brasil", "bb"], c6: ["c6", "c6 bank"], picpay: ["picpay"], mercadopago: ["mercado pago", "mercadopago"], porto: ["porto", "porto seguro"], shopee: ["shopee"] };
+  const scored = accounts.map((a, i) => {
+    const n = normalize(a.name);
+    let s = n && t.includes(n) ? 100 : 0;
+    n.split(" ").filter(p => p.length >= 3).forEach(p => { if (t.includes(p)) s += 20; });
+    Object.values(aliases).forEach(list => {
+      const am = list.some(x => n.includes(normalize(x)));
+      const tm = list.some(x => t.includes(normalize(x)));
+      if (am && tm) s += 80;
+    });
+    if (/\b(cartao|credito)\b/.test(t) && a.type === "credit") s += 25;
+    return { a, s, i };
+  }).sort((x, y) => y.s - x.s || x.i - y.i);
+  return scored[0]?.s > 0 ? scored[0].a : null;
 };
 
-const getCategory = async (userId, categoryName, type) => {
-  const { data, error } = await supabase
-    .from("categories")
-    .select("id, name")
-    .eq("user_id", userId)
-    .ilike("name", categoryName)
-    .limit(1)
-    .maybeSingle();
+const getCategory = async (userId, name, type) => {
+  const exact = await supabase.from("categories").select("id, name").eq("user_id", userId).ilike("name", name).limit(1).maybeSingle();
+  if (exact.error) throw exact.error;
+  if (exact.data) return exact.data;
+  const fallback = await supabase.from("categories").select("id, name").eq("user_id", userId).eq("type", type).limit(1).maybeSingle();
+  if (fallback.error) throw fallback.error;
+  return fallback.data;
+};
 
+const getState = async (telegramUserId) => {
+  const { data, error } = await supabase.from("telegram_conversation_states").select("id, user_id, step, payload, expires_at").eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
   if (error) throw error;
-  if (data) return data;
+  return data;
+};
+const saveState = async (userId, telegramUserId, step, payload) => {
+  const { error } = await supabase.from("telegram_conversation_states").upsert({ user_id: userId, telegram_user_id: telegramUserId, step, payload, updated_at: new Date().toISOString(), expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, { onConflict: "telegram_user_id" });
+  if (error) throw error;
+};
+const clearState = async (telegramUserId) => {
+  const { error } = await supabase.from("telegram_conversation_states").delete().eq("telegram_user_id", telegramUserId);
+  if (error) throw error;
+};
 
-  const { data: fallback, error: fallbackError } = await supabase
-    .from("categories")
-    .select("id, name")
-    .eq("user_id", userId)
-    .eq("type", type)
-    .limit(1)
-    .maybeSingle();
+const nextQuestion = async (chatId, userId, telegramUserId, payload) => {
+  const accounts = await getAccounts(userId);
+  if (!payload.amount) {
+    await saveState(userId, telegramUserId, "amount", payload);
+    return send(chatId, "🤔 Qual foi o valor?\n\nPode responder assim:\n45\n120,90\nR$ 300");
+  }
+  if (!payload.account_id) {
+    const account = payload.raw_text ? findAccount(payload.raw_text, accounts) : null;
+    if (account) Object.assign(payload, { account_id: account.id, account_name: account.name, account_type: account.type, statement_closing_day: account.statement_closing_day, payment_due_day: account.payment_due_day });
+    else {
+      await saveState(userId, telegramUserId, "account", payload);
+      return send(chatId, `💳 Em qual conta ou cartão foi?\n\n${accounts.map(a => `• ${a.name}`).join("\n") || "Cadastre uma conta no sistema primeiro."}`);
+    }
+  }
+  payload.installments ||= 1;
+  payload.purchase_date ||= today();
+  await saveState(userId, telegramUserId, "confirm", payload);
+  return send(chatId, `✨ Confere pra mim?\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n🏷️ Categoria: ${payload.category_name || "Outros"}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n\nResponda "sim" para salvar ou "cancelar" para descartar.`);
+};
 
-  if (fallbackError) throw fallbackError;
-  return fallback;
+const createRows = async (userId, payload) => {
+  const category = await getCategory(userId, payload.category_name || "Outros", payload.type || "expense");
+  if (!category) throw new Error("Categoria não encontrada.");
+  const n = Number(payload.installments || 1);
+  const total = Number(payload.amount || 0);
+  const each = Math.round((total / n) * 100) / 100;
+  const group = n > 1 ? crypto.randomUUID() : null;
+  const rows = Array.from({ length: n }, (_, i) => {
+    const inv = payload.account_type === "credit" ? invoiceMonth(payload.purchase_date, payload.statement_closing_day, i) : monthStart(addMonths(new Date(`${payload.purchase_date}T12:00:00`), i));
+    return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: inv, purchase_date: payload.purchase_date, due_date: payload.account_type === "credit" ? dueDate(inv, payload.payment_due_day) : null, paid: payload.type === "income", paid_at: payload.type === "income" ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
+  });
+  const { error } = await supabase.from("transactions").insert(rows);
+  if (error) throw error;
+  return { category, created: rows.length, each };
+};
+
+const recalc = async (userId) => {
+  const accounts = await supabase.from("accounts").select("id, initial_balance").eq("user_id", userId);
+  const txs = await supabase.from("transactions").select("type, amount, account_id, paid").eq("user_id", userId).in("type", ["income", "expense"]);
+  if (accounts.error) throw accounts.error;
+  if (txs.error) throw txs.error;
+  await Promise.all((accounts.data || []).map(a => {
+    const total = (txs.data || []).filter(t => t.account_id === a.id).reduce((sum, t) => t.type === "income" ? sum + Number(t.amount || 0) : (t.paid ? sum - Number(t.amount || 0) : sum), 0);
+    return supabase.from("accounts").update({ current_balance: Number(a.initial_balance || 0) + total }).eq("id", a.id).eq("user_id", userId);
+  }));
 };
 
 const handleStart = async (message) => {
   const chatId = String(message.chat.id);
   const telegramUserId = String(message.from.id);
-  const text = message.text || "";
-  const code = text.split(" ")[1]?.trim();
-
-  if (!code) {
-    await sendTelegramMessage(
-      chatId,
-      "👋 Oi! Para conectar seu Telegram ao sistema, envie o comando com o código de vínculo.\n\nExemplo:\n/start FIN-ABC123"
-    );
-    return;
-  }
-
-  const { data: link, error } = await supabase
-    .from("telegram_links")
-    .select("id, user_id, is_active")
-    .eq("link_code", code)
-    .maybeSingle();
-
+  const code = (message.text || "").split(" ")[1]?.trim();
+  if (!code) return send(chatId, "👋 Oi! Envie /start seguido do código da tela Assistente Telegram.\n\nExemplo:\n/start FIN-ABC123");
+  const { data, error } = await supabase.from("telegram_links").select("id").eq("link_code", code).maybeSingle();
   if (error) throw error;
-
-  if (!link) {
-    await sendTelegramMessage(
-      chatId,
-      "😕 Não encontrei esse código de vínculo.\n\nGere um novo código na tela Assistente Telegram do sistema e me envie novamente, combinado?"
-    );
-    return;
-  }
-
-  const { error: updateError } = await supabase
-    .from("telegram_links")
-    .update({
-      telegram_user_id: telegramUserId,
-      telegram_username: message.from.username || null,
-      telegram_first_name: message.from.first_name || null,
-      is_active: true,
-      linked_at: new Date().toISOString(),
-    })
-    .eq("id", link.id);
-
-  if (updateError) throw updateError;
-
-  await sendTelegramMessage(
-    chatId,
-    "✅ Prontinho! Seu Telegram foi conectado ao controle financeiro.\n\nAgora você pode me mandar algo como:\n💸 gastei 45 no mercado no Santander\n💰 recebi 3200 de salário no Nubank"
-  );
+  if (!data) return send(chatId, "😕 Não encontrei esse código. Gere um novo código na tela Assistente Telegram e me envie novamente.");
+  const update = await supabase.from("telegram_links").update({ telegram_user_id: telegramUserId, telegram_username: message.from.username || null, telegram_first_name: message.from.first_name || null, is_active: true, linked_at: new Date().toISOString() }).eq("id", data.id);
+  if (update.error) throw update.error;
+  await send(chatId, "✅ Prontinho! Telegram conectado.\n\nPode mandar:\n💸 gastei 45 no mercado no Santander\n🧾 comprei 1200 no Santander em 6x no dia 24/02/26\n\nSe faltar algo, eu pergunto 😊");
 };
 
-const handleFinancialMessage = async (message) => {
+const handleGuided = async (message, link, state) => {
   const chatId = String(message.chat.id);
   const telegramUserId = String(message.from.id);
   const text = message.text || "";
-
-  const { data: link, error } = await supabase
-    .from("telegram_links")
-    .select("user_id, is_active")
-    .eq("telegram_user_id", telegramUserId)
-    .eq("is_active", true)
-    .maybeSingle();
-
-  if (error) throw error;
-
-  if (!link) {
-    await sendTelegramMessage(
-      chatId,
-      "🔐 Ainda não encontrei seu vínculo com o sistema.\n\nAbra a tela Assistente Telegram, gere um código e envie aqui assim:\n/start FIN-ABC123"
-    );
-    return;
+  const lower = normalize(text);
+  const payload = { ...(state.payload || {}) };
+  if (["cancelar", "cancela", "nao", "não"].includes(lower)) { await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei esse lançamento."); }
+  if (state.step === "amount") payload.amount = parseAmount(text);
+  if (state.step === "account") {
+    const accounts = await getAccounts(link.user_id);
+    const account = findAccount(text, accounts) || accounts.find(a => normalize(a.name).includes(lower));
+    if (account) Object.assign(payload, { account_id: account.id, account_name: account.name, account_type: account.type, statement_closing_day: account.statement_closing_day, payment_due_day: account.payment_due_day });
   }
-
-  const amount = parseAmount(text);
-  if (!amount || amount <= 0) {
-    await sendTelegramMessage(
-      chatId,
-      "🤔 Não consegui identificar o valor dessa movimentação.\n\nMe envie de um jeito parecido com:\n💸 gastei 45 no mercado no Santander\n💰 recebi 3200 de salário no Nubank"
-    );
-    return;
+  if (state.step === "confirm" && ["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
+    const result = await createRows(link.user_id, payload);
+    await clearState(telegramUserId);
+    await recalc(link.user_id);
+    return send(chatId, `✅ Salvei!\n\n💵 Total: ${money(payload.amount)}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments || 1}x\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
   }
+  await nextQuestion(chatId, link.user_id, telegramUserId, payload);
+};
 
-  const type = detectType(text);
-  const categoryName = detectCategoryName(text, type);
-  const accounts = await getAccounts(link.user_id);
-  const account = detectAccountFromText(text, accounts);
-
-  if (!account) {
-    await sendTelegramMessage(
-      chatId,
-      "💳 Antes de registrar pelo Telegram, cadastre pelo menos uma conta ou cartão no sistema.\n\nDepois disso eu consigo lançar tudo pra você rapidinho 😊"
-    );
-    return;
-  }
-
-  const category = await getCategory(link.user_id, categoryName, type);
-
-  if (!category) {
-    await sendTelegramMessage(
-      chatId,
-      "🏷️ Não encontrei nenhuma categoria cadastrada ainda.\n\nCrie pelo menos uma categoria no sistema e tente novamente."
-    );
-    return;
-  }
-
-  const description = cleanDescription(text);
-
-  const { error: insertError } = await supabase.from("transactions").insert({
-    user_id: link.user_id,
-    account_id: account.id,
-    category_id: category.id,
-    type,
-    amount,
-    description,
-    transaction_date: new Date().toISOString().slice(0, 10),
-    source: "telegram",
-  });
-
-  if (insertError) throw insertError;
-
-  await recalculateAccountBalances(link.user_id);
-
-  const title = type === "income" ? "💰 Receita registrada!" : "💸 Despesa registrada!";
-  await sendTelegramMessage(
-    chatId,
-    `${title}\n\n✅ Prontinho, lancei no sistema.\n\n💵 Valor: ${formatMoney(amount)}\n🏷️ Categoria: ${category.name}\n💳 Conta/cartão: ${account.name}\n📝 Descrição: ${description}`
-  );
+const handleMessage = async (message) => {
+  const chatId = String(message.chat.id);
+  const telegramUserId = String(message.from.id);
+  const text = message.text || "";
+  const link = await supabase.from("telegram_links").select("user_id, is_active").eq("telegram_user_id", telegramUserId).eq("is_active", true).maybeSingle();
+  if (link.error) throw link.error;
+  if (!link.data) return send(chatId, "🔐 Ainda não conectei seu Telegram. Gere um código na tela Assistente Telegram e envie /start CODIGO.");
+  const state = await getState(telegramUserId);
+  if (state) return handleGuided(message, link.data, state);
+  const accounts = await getAccounts(link.data.user_id);
+  const account = findAccount(text, accounts);
+  const payload = { raw_text: text, type: detectType(text), amount: parseAmount(text), category_name: detectCategory(text, detectType(text)), description: cleanDescription(text), installments: parseInstallments(text), purchase_date: parseDate(text), source: "telegram", account_id: account?.id, account_name: account?.name, account_type: account?.type, statement_closing_day: account?.statement_closing_day, payment_due_day: account?.payment_due_day };
+  if (!payload.amount || !payload.account_id) return nextQuestion(chatId, link.data.user_id, telegramUserId, payload);
+  const result = await createRows(link.data.user_id, payload);
+  await recalc(link.data.user_id);
+  await send(chatId, `✅ Prontinho, lancei no sistema!\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
 };
 
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ ok: false, error: "Method not allowed" });
-  }
-
-  if (!supabase) {
-    return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
-  }
-
-  if (webhookSecret) {
-    const secretHeader = req.headers["x-telegram-bot-api-secret-token"];
-    if (secretHeader !== webhookSecret) {
-      return res.status(401).json({ ok: false, error: "Invalid webhook secret" });
-    }
-  }
-
+  if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
+  if (!supabase) return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
+  if (webhookSecret && req.headers["x-telegram-bot-api-secret-token"] !== webhookSecret) return res.status(401).json({ ok: false, error: "Invalid webhook secret" });
   try {
-    const update = req.body;
-    const message = update.message;
-
-    if (!message?.text) {
-      return res.status(200).json({ ok: true, ignored: true });
-    }
-
-    if (message.text.startsWith("/start")) {
-      await handleStart(message);
-    } else {
-      await handleFinancialMessage(message);
-    }
-
+    const message = req.body?.message;
+    if (!message?.text) return res.status(200).json({ ok: true, ignored: true });
+    if (message.text.startsWith("/start")) await handleStart(message);
+    else await handleMessage(message);
     return res.status(200).json({ ok: true });
   } catch (error) {
     console.error(error);
