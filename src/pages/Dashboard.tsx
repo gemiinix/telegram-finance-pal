@@ -2,22 +2,57 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock, CalendarDays } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
-import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from "recharts";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
 type AccountRow = { id: string; name: string; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
+type PeriodPreset = "7d" | "month" | "last_month" | "custom";
 
 const formatDate = (date: string) => new Date(date).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const startOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), 1);
+const endOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth() + 1, 0);
+const getPresetRange = (preset: PeriodPreset) => {
+  const now = new Date();
+  if (preset === "7d") {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return { start: iso(start), end: iso(now), label: "Últimos 7 dias" };
+  }
+  if (preset === "last_month") {
+    const base = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return { start: iso(startOfMonth(base)), end: iso(endOfMonth(base)), label: "Mês anterior" };
+  }
+  return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)), label: "Mês atual" };
+};
+
+const StatCard = ({ label, value, icon: Icon, tone, subtitle }: any) => (
+  <Card className="p-5 shadow-soft border-border">
+    <div className="flex items-start justify-between mb-3">
+      <div className={`w-10 h-10 rounded-full ${tone === "success" ? "bg-success-soft" : tone === "warning" ? "bg-warning-soft" : "bg-primary-soft"} flex items-center justify-center`}>
+        <Icon className={`w-5 h-5 ${tone === "success" ? "text-success" : tone === "warning" ? "text-warning" : "text-primary"}`} />
+      </div>
+      <Badge variant="secondary" className="font-medium text-xs">{subtitle}</Badge>
+    </div>
+    <p className="text-xs text-muted-foreground font-medium">{label}</p>
+    <p className="font-display text-2xl font-bold mt-1">{value}</p>
+  </Card>
+);
 
 const Dashboard = () => {
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [telegramConnected, setTelegramConnected] = useState(false);
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("month");
+  const [startDate, setStartDate] = useState(getPresetRange("month").start);
+  const [endDate, setEndDate] = useState(getPresetRange("month").end);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
@@ -31,7 +66,6 @@ const Dashboard = () => {
         setLoading(false);
         return;
       }
-
       const userId = userData.user.id;
       const [accountsResult, categoriesResult, transactionsResult, telegramResult] = await Promise.all([
         supabase.from("accounts").select("id, name, current_balance").eq("user_id", userId),
@@ -39,12 +73,10 @@ const Dashboard = () => {
         supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("telegram_links").select("id, is_active, telegram_user_id").eq("user_id", userId).eq("is_active", true).not("telegram_user_id", "is", null).limit(1),
       ]);
-
       if (accountsResult.error) setMessage(accountsResult.error.message);
       if (categoriesResult.error) setMessage(categoriesResult.error.message);
       if (transactionsResult.error) setMessage(transactionsResult.error.message);
       if (telegramResult.error) setMessage(telegramResult.error.message);
-
       setAccounts((accountsResult.data || []) as AccountRow[]);
       setCategories((categoriesResult.data || []) as CategoryRow[]);
       setTransactions((transactionsResult.data || []) as TransactionRow[]);
@@ -54,36 +86,31 @@ const Dashboard = () => {
     loadData();
   }, []);
 
-  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
-  const currentMonth = new Date().getMonth();
-  const currentYear = new Date().getFullYear();
-  const currentMonthTransactions = transactions.filter((transaction) => {
-    const date = new Date(transaction.transaction_date);
-    return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-  });
+  const setPreset = (preset: PeriodPreset) => {
+    setPeriodPreset(preset);
+    if (preset !== "custom") {
+      const range = getPresetRange(preset);
+      setStartDate(range.start);
+      setEndDate(range.end);
+    }
+  };
 
+  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
+  const filtered = transactions.filter((transaction) => (!startDate || transaction.transaction_date >= startDate) && (!endDate || transaction.transaction_date <= endDate));
+  const periodLabel = periodPreset === "custom" ? "Personalizado" : getPresetRange(periodPreset).label;
   const totalBalance = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
-  const monthIncome = currentMonthTransactions.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const paidExpense = currentMonthTransactions.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const pendingExpense = currentMonthTransactions.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const result = monthIncome - paidExpense;
-  const hasTransactions = transactions.length > 0;
-  const hasAccounts = accounts.length > 0;
+  const income = filtered.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const paidExpense = filtered.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const pendingExpense = filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const result = income - paidExpense;
 
   const expenseByCat = categories.map((category) => ({
     name: category.name,
     color: category.color || "#64748b",
-    value: currentMonthTransactions.filter((transaction) => transaction.category_id === category.id && transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0),
+    value: filtered.filter((transaction) => transaction.category_id === category.id && transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0),
   })).filter((category) => category.value > 0).sort((a, b) => b.value - a.value).slice(0, 6);
 
-  const latestTransactions = transactions.slice(0, 6);
-  const evolution = [{ month: "Atual", balance: totalBalance }];
-  const cards = [
-    { label: "Saldo total", value: formatCurrency(totalBalance), icon: Wallet, color: "primary", trend: hasAccounts ? "Atual" : "Sem contas" },
-    { label: "Receitas do mês", value: formatCurrency(monthIncome), icon: ArrowUpRight, color: "success", trend: hasTransactions ? "Atual" : "Sem dados" },
-    { label: "Despesas pagas", value: formatCurrency(paidExpense), icon: CheckCircle2, color: "success", trend: hasTransactions ? "Pago" : "Sem dados" },
-    { label: "Despesas pendentes", value: formatCurrency(pendingExpense), icon: Clock, color: "warning", trend: hasTransactions ? "Pendente" : "Sem dados" },
-  ];
+  const latestTransactions = filtered.slice(0, 6);
 
   return (
     <div className="space-y-6 max-w-7xl">
@@ -91,63 +118,40 @@ const Dashboard = () => {
         <Link to="/app/telegram" className="block">
           <div className="rounded-2xl gradient-telegram p-5 text-telegram-foreground flex items-center gap-4 shadow-card hover:shadow-elevated transition-all">
             <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center backdrop-blur-sm"><Send className="w-5 h-5" /></div>
-            <div className="flex-1">
-              <p className="font-semibold">Assistente Telegram não conectado</p>
-              <p className="text-sm text-telegram-foreground/90">Conecte seu bot para registrar transações por mensagem.</p>
-            </div>
+            <div className="flex-1"><p className="font-semibold">Assistente Telegram não conectado</p><p className="text-sm text-telegram-foreground/90">Conecte seu bot para registrar transações por mensagem.</p></div>
           </div>
         </Link>
       )}
-
       {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">{message}</Card>}
       {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando dashboard...</Card>}
 
+      <Card className="p-4 shadow-soft border-border">
+        <div className="flex items-center gap-2 mb-3"><CalendarDays className="w-4 h-4 text-primary" /><h2 className="font-display font-bold">Período do dashboard</h2></div>
+        <div className="grid md:grid-cols-3 gap-3">
+          <div><Label className="text-xs">Período</Label><select value={periodPreset} onChange={(event) => setPreset(event.target.value as PeriodPreset)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"><option value="month">Mês atual</option><option value="last_month">Mês anterior</option><option value="7d">Últimos 7 dias</option><option value="custom">Personalizado</option></select></div>
+          <div><Label className="text-xs">De</Label><Input type="date" value={startDate} onChange={(event) => { setPeriodPreset("custom"); setStartDate(event.target.value); }} className="mt-1.5" /></div>
+          <div><Label className="text-xs">Até</Label><Input type="date" value={endDate} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5" /></div>
+        </div>
+      </Card>
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((card) => (
-          <Card key={card.label} className="p-5 shadow-soft border-border">
-            <div className="flex items-start justify-between mb-3">
-              <div className={`w-10 h-10 rounded-full bg-${card.color}-soft flex items-center justify-center`}><card.icon className={`w-5 h-5 text-${card.color}`} /></div>
-              <Badge variant="secondary" className="font-medium text-xs">{card.trend}</Badge>
-            </div>
-            <p className="text-xs text-muted-foreground font-medium">{card.label}</p>
-            <p className="font-display text-2xl font-bold mt-1">{card.value}</p>
-          </Card>
-        ))}
+        <StatCard label="Saldo total" value={formatCurrency(totalBalance)} icon={Wallet} tone="primary" subtitle="Atual" />
+        <StatCard label="Receitas" value={formatCurrency(income)} icon={ArrowUpRight} tone="success" subtitle={periodLabel} />
+        <StatCard label="Despesas pagas" value={formatCurrency(paidExpense)} icon={CheckCircle2} tone="success" subtitle="Pago" />
+        <StatCard label="Despesas pendentes" value={formatCurrency(pendingExpense)} icon={Clock} tone="warning" subtitle="Pendente" />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4">
         <Card className="p-6 shadow-soft border-border lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div><h3 className="font-display font-bold">Saldo atual</h3><p className="text-xs text-muted-foreground">Resultado considera receitas menos despesas pagas. Pendências ficam separadas.</p></div>
-            <Badge variant="outline">Resultado: {formatCurrency(result)}</Badge>
-          </div>
-          {hasAccounts ? (
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={evolution}>
-                <XAxis dataKey="month" stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={value => formatCurrency(Number(value))} />
-                <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} formatter={(value: number) => formatCurrency(value)} />
-                <Line type="monotone" dataKey="balance" stroke="hsl(222 80% 56%)" strokeWidth={3} dot={{ fill: "hsl(222 80% 56%)", r: 4 }} activeDot={{ r: 6 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : <div className="h-[240px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Crie uma conta para começar.</p></div>}
+          <div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold">Resultado do período</h3><p className="text-xs text-muted-foreground">Receitas menos despesas pagas.</p></div><Badge variant="outline">{formatCurrency(result)}</Badge></div>
+          <div className="h-[240px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="font-display text-4xl font-bold">{formatCurrency(result)}</p></div>
         </Card>
-
-        <Card className="p-6 shadow-soft border-border">
-          <h3 className="font-display font-bold mb-1">Despesas por categoria</h3><p className="text-xs text-muted-foreground mb-4">Este mês</p>
-          {expenseByCat.length > 0 ? <><ResponsiveContainer width="100%" height={160}><PieChart><Pie data={expenseByCat} dataKey="value" cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={2}>{expenseByCat.map((item, index) => <Cell key={index} fill={item.color} />)}</Pie><Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} /></PieChart></ResponsiveContainer><div className="space-y-1.5 mt-4">{expenseByCat.slice(0, 4).map(category => <div key={category.name} className="flex items-center justify-between text-sm"><div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: category.color }} /><span className="text-muted-foreground">{category.name}</span></div><span className="font-medium">{formatCurrency(category.value)}</span></div>)}</div></> : <div className="h-[220px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Nenhuma despesa cadastrada ainda.</p></div>}
-        </Card>
+        <Card className="p-6 shadow-soft border-border"><h3 className="font-display font-bold mb-1">Despesas por categoria</h3><p className="text-xs text-muted-foreground mb-4">{periodLabel}</p>{expenseByCat.length > 0 ? <><ResponsiveContainer width="100%" height={160}><PieChart><Pie data={expenseByCat} dataKey="value" cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={2}>{expenseByCat.map((item, index) => <Cell key={index} fill={item.color} />)}</Pie><Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} /></PieChart></ResponsiveContainer><div className="space-y-1.5 mt-4">{expenseByCat.slice(0, 4).map(category => <div key={category.name} className="flex items-center justify-between text-sm"><span className="text-muted-foreground">{category.name}</span><span className="font-medium">{formatCurrency(category.value)}</span></div>)}</div></> : <div className="h-[220px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Nenhuma despesa neste período.</p></div>}</Card>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4">
-        <Card className="p-6 shadow-soft border-border">
-          <div className="flex items-center gap-2 mb-4"><div className="w-9 h-9 rounded-full bg-warning-soft flex items-center justify-center"><AlertTriangle className="w-4 h-4 text-warning" /></div><h3 className="font-display font-bold">Alertas</h3></div>
-          <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Você tem {formatCurrency(pendingExpense)} em despesas pendentes neste mês.</div>
-        </Card>
-        <Card className="p-6 shadow-soft border-border lg:col-span-2">
-          <div className="flex items-center justify-between mb-4"><h3 className="font-display font-bold">Últimas transações</h3><Link to="/app/transactions" className="text-xs text-primary font-medium hover:underline">Ver todas</Link></div>
-          {latestTransactions.length > 0 ? <div className="space-y-1">{latestTransactions.map(transaction => { const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; return <div key={transaction.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-secondary transition-colors"><div className="w-10 h-10 rounded-full flex items-center justify-center text-lg" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>{category?.icon || "📌"}</div><div className="flex-1 min-w-0"><p className="text-sm font-medium truncate">{transaction.description}</p><div className="flex items-center gap-2 text-xs text-muted-foreground"><span>{category?.name || "Sem categoria"}</span><span>·</span><span>{formatDate(transaction.transaction_date)}</span><Badge variant="outline" className={`h-4 px-1.5 text-[10px] ${transaction.paid ? "border-success text-success" : "border-warning text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</Badge>{transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />TG</Badge>}</div></div><span className={`font-semibold text-sm ${transaction.type === "income" ? "text-success" : "text-foreground"}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</span></div>; })}</div> : <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Nenhuma transação cadastrada ainda.</div>}
-        </Card>
+        <Card className="p-6 shadow-soft border-border"><div className="flex items-center gap-2 mb-4"><div className="w-9 h-9 rounded-full bg-warning-soft flex items-center justify-center"><AlertTriangle className="w-4 h-4 text-warning" /></div><h3 className="font-display font-bold">Alertas</h3></div><div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Você tem {formatCurrency(pendingExpense)} em despesas pendentes neste período.</div></Card>
+        <Card className="p-6 shadow-soft border-border lg:col-span-2"><div className="flex items-center justify-between mb-4"><h3 className="font-display font-bold">Últimas transações do período</h3><Link to="/app/transactions" className="text-xs text-primary font-medium hover:underline">Ver todas</Link></div>{latestTransactions.length > 0 ? <div className="space-y-1">{latestTransactions.map(transaction => { const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; return <div key={transaction.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-secondary transition-colors"><div className="w-10 h-10 rounded-full flex items-center justify-center text-lg" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>{category?.icon || "📌"}</div><div className="flex-1 min-w-0"><p className="text-sm font-medium truncate">{transaction.description}</p><div className="flex items-center gap-2 text-xs text-muted-foreground"><span>{category?.name || "Sem categoria"}</span><span>·</span><span>{formatDate(transaction.transaction_date)}</span><Badge variant="outline" className={`h-4 px-1.5 text-[10px] ${transaction.paid ? "border-success text-success" : "border-warning text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</Badge>{transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />TG</Badge>}</div></div><span className={`font-semibold text-sm ${transaction.type === "income" ? "text-success" : "text-foreground"}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</span></div>; })}</div> : <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Nenhuma transação neste período.</div>}</Card>
       </div>
     </div>
   );
