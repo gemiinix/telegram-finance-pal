@@ -100,4 +100,60 @@
   .shadow-soft { box-shadow: var(--shadow-sm); }
   .shadow-elevated { box-shadow: var(--shadow-lg); }
   .shadow-glow { box-shadow: var(--shadow-glow); }
+
+  .soft-app-bg {
+    background:
+      radial-gradient(circle at top left, hsl(222 90% 65% / 0.10), transparent 30%),
+      radial-gradient(circle at top right, hsl(200 90% 60% / 0.08), transparent 26%),
+      linear-gradient(180deg, hsl(220 35% 98%) 0%, hsl(220 38% 96%) 100%);
+  }
+
+  .glass-card {
+    background: hsl(0 0% 100% / 0.86);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid hsl(220 18% 90% / 0.86);
+    box-shadow: 0 12px 34px hsl(222 30% 20% / 0.06), 0 3px 12px hsl(222 30% 20% / 0.035);
+  }
+
+  .floating-panel {
+    border-radius: 28px;
+    background: hsl(0 0% 100% / 0.94);
+    border: 1px solid hsl(220 18% 90% / 0.92);
+    box-shadow: 0 20px 55px hsl(222 30% 20% / 0.075), 0 6px 18px hsl(222 30% 20% / 0.04);
+  }
+
+  .soft-hover {
+    transition: transform 220ms ease, box-shadow 220ms ease, background-color 220ms ease, border-color 220ms ease, color 220ms ease;
+  }
+
+  .soft-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 28px hsl(222 30% 20% / 0.075), 0 5px 14px hsl(222 30% 20% / 0.045);
+  }
+
+  .nav-item-hover {
+    transition: transform 220ms ease, background-color 220ms ease, box-shadow 220ms ease, color 220ms ease, border-color 220ms ease;
+  }
+
+  .nav-item-hover:hover {
+    transform: translateX(3px);
+  }
+
+  .avatar-premium {
+    background: linear-gradient(135deg, hsl(213 93% 68%) 0%, hsl(239 84% 67%) 48%, hsl(262 83% 67%) 100%);
+    box-shadow: 0 12px 22px hsl(239 84% 67% / 0.24), inset 0 1px 0 hsl(0 0% 100% / 0.28);
+  }
+
+  .premium-input {
+    background: hsl(0 0% 100% / 0.78);
+    border: 1px solid hsl(220 18% 90% / 0.9);
+    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.6);
+    transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  }
+
+  .premium-input:focus-within {
+    border-color: hsl(222 80% 56% / 0.35);
+    box-shadow: 0 0 0 4px hsl(222 80% 56% / 0.10), inset 0 1px 0 hsl(0 0% 100% / 0.7);
+  }
 }
