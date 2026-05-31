@@ -1,0 +1,56 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="176" y1="116" x2="844" y2="908" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#20E2C0"/>
+      <stop offset="0.46" stop-color="#14BFE3"/>
+      <stop offset="1" stop-color="#0571E8"/>
+    </linearGradient>
+    <linearGradient id="bgSoft" x1="184" y1="133" x2="793" y2="820" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#63F1D9" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#5FD9FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#003FAF" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="coin" x1="425" y1="171" x2="595" y2="347" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFE887"/>
+      <stop offset="0.44" stop-color="#FFC842"/>
+      <stop offset="1" stop-color="#F5A51D"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="342" y1="690" x2="636" y2="549" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#12B8B5"/>
+      <stop offset="1" stop-color="#26E2A2"/>
+    </linearGradient>
+    <filter id="shadow" x="138" y="120" width="770" height="756" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="24"/>
+      <feGaussianBlur stdDeviation="35"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.02 0 0 0 0 0.11 0 0 0 0 0.25 0 0 0 0.18 0"/>
+      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_1"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_1_1" result="shape"/>
+    </filter>
+  </defs>
+
+  <rect x="34" y="34" width="956" height="956" rx="238" fill="url(#bg)"/>
+  <path d="M68 385C171 513 317 545 466 482C630 413 762 233 925 220C975 325 990 421 990 512V719C877 802 739 839 596 818C394 788 238 662 68 626V385Z" fill="url(#bgSoft)" opacity="0.78"/>
+  <path d="M56 744C163 661 310 718 408 814C255 815 146 793 56 744Z" fill="#005FD7" opacity="0.42"/>
+
+  <g filter="url(#shadow)">
+    <path d="M229 508C229 352 369 255 527 255H700C794 255 870 331 870 425V555C870 649 794 725 700 725H444L279 817C259 828 235 811 239 789L259 671C240 622 229 569 229 508Z" fill="white"/>
+    <path d="M695 259C732 235 802 236 823 283C832 304 820 326 798 329C760 335 726 349 696 371L695 259Z" fill="white"/>
+    <rect x="727" y="461" width="158" height="145" rx="64" fill="white"/>
+    <rect x="742" y="471" width="128" height="124" rx="55" fill="#F8FBFF" opacity="0.42"/>
+    <rect x="341" y="449" width="43" height="80" rx="22" fill="#07599D"/>
+    <rect x="535" y="449" width="43" height="80" rx="22" fill="#07599D"/>
+    <rect x="743" y="507" width="27" height="57" rx="14" fill="#0B67AB"/>
+    <rect x="798" y="507" width="27" height="57" rx="14" fill="#0B67AB"/>
+    <path d="M428 560C451 586 477 586 500 560" stroke="#07599D" stroke-width="28" stroke-linecap="round"/>
+    <path d="M358 729L452 638C465 626 485 626 498 638L548 686C561 699 582 698 595 685L659 620" stroke="url(#arrow)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M609 618H659V668" stroke="#25DFA2" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <path d="M379 306C379 233 438 174 511 174C584 174 643 233 643 306C643 329 637 351 627 370H395C385 351 379 329 379 306Z" fill="#0C5EA8" opacity="0.24"/>
+  <circle cx="511" cy="278" r="95" fill="#FFF1B5"/>
+  <circle cx="511" cy="278" r="76" fill="url(#coin)" stroke="#E69E1E" stroke-width="4"/>
+  <path d="M511 222V334" stroke="white" stroke-width="18" stroke-linecap="round"/>
+  <path d="M541 245C530 231 495 225 489 248C482 274 544 266 536 300C530 326 492 326 478 307" stroke="white" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
