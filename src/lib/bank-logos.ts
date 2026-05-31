@@ -28,6 +28,8 @@ const banks: Array<BankLogo & { aliases: string[] }> = [
   { key: "pagbank", label: "PagBank", aliases: ["pagbank", "pag bank", "pagseguro", "pag seguro"], fileName: "pagbank.svg", color: "#ffc801" },
   { key: "btg", label: "BTG Pactual", aliases: ["btg", "btg pactual"], fileName: "btg.svg", color: "#172554" },
   { key: "xp", label: "XP", aliases: ["xp", "xp investimentos"], fileName: "xp.svg", color: "#111827" },
+  { key: "porto", label: "Porto", aliases: ["porto", "porto seguro", "porto bank", "porto seguro bank", "cartao porto", "cartão porto"], fileName: "porto.svg", color: "#00a3e0" },
+  { key: "shopee", label: "Shopee", aliases: ["shopee", "shoppe", "shopee pay", "shopeepay"], fileName: "shopee.svg", color: "#ee4d2d" },
 ];
 
 export const detectBankLogo = (name: string): BankLogo | null => {
