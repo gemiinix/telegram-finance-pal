@@ -21,6 +21,15 @@ const secondaryNavItems = [
   { to: "/app/settings", label: "Configurações", icon: Settings },
 ];
 
+const mobileNavItems = [
+  { to: "/app", label: "Início", icon: LayoutDashboard, end: true },
+  { to: "/app/transactions", label: "Transações", icon: ArrowLeftRight },
+  { to: "/app/accounts", label: "Contas", icon: Wallet },
+  { to: "/app/invoices", label: "Faturas", icon: CreditCard },
+  { to: "/app/telegram", label: "Telegram", icon: Send },
+  { to: "/app/settings", label: "Ajustes", icon: Settings },
+];
+
 const BrandIcon = () => (
   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50 to-sky-100 text-primary flex items-center justify-center shadow-sm border border-blue-100/80 flex-shrink-0 soft-hover">
     <Wallet className="w-7 h-7" />
@@ -81,7 +90,7 @@ const AppLayout = () => {
   };
 
   return (
-    <div className="min-h-screen soft-app-bg p-4 lg:p-6">
+    <div className="min-h-screen soft-app-bg p-3 sm:p-4 lg:p-6">
       <div className="mx-auto max-w-[1760px] flex gap-6">
         <aside className="hidden lg:flex w-[292px] shrink-0">
           <div className="floating-panel w-full min-h-[calc(100vh-48px)] px-5 py-6 flex flex-col">
@@ -131,25 +140,37 @@ const AppLayout = () => {
         </aside>
 
         <div className="flex-1 min-w-0">
-          <header className="floating-panel sticky top-4 z-30 px-5 py-4 mb-6">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h1 className="font-display font-extrabold text-xl text-foreground">{currentPage}</h1>
+          <header className="floating-panel sticky top-3 lg:top-4 z-30 px-4 sm:px-5 py-3 sm:py-4 mb-4 lg:mb-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="font-display font-extrabold text-lg sm:text-xl text-foreground truncate">{currentPage}</h1>
+                <p className="lg:hidden text-[11px] text-muted-foreground truncate">Controle Financeiro</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <div className="hidden md:flex relative premium-input rounded-2xl soft-hover">
                   <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input placeholder="Buscar transações..." className="pl-10 w-72 bg-transparent border-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0" />
                 </div>
-                <button className="glass-card w-12 h-12 rounded-2xl flex items-center justify-center text-muted-foreground hover:text-foreground soft-hover">
+                <button className="glass-card w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-muted-foreground hover:text-foreground soft-hover">
                   <Bell className="w-5 h-5" />
                 </button>
               </div>
             </div>
           </header>
-          <main className="animate-fade-in pb-6"><Outlet /></main>
+          <main className="animate-fade-in pb-24 lg:pb-6"><Outlet /></main>
         </div>
       </div>
+
+      <nav className="lg:hidden fixed left-3 right-3 bottom-3 z-40 floating-panel px-2 py-2 overflow-x-auto">
+        <div className="flex min-w-max gap-1.5">
+          {mobileNavItems.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex min-w-[72px] flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-[10px] font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+              <item.icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </div>
+      </nav>
     </div>
   );
 };
