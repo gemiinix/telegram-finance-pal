@@ -1,17 +1,20 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Send, TrendingUp, Shield, BarChart3, Target, PiggyBank, MessageCircle, ArrowRight } from "lucide-react";
+import { Send, TrendingUp, Shield, BarChart3, CreditCard, MessageCircle, ArrowRight, BellRing } from "lucide-react";
 
 const Landing = () => {
   return (
     <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-50">
         <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl gradient-primary flex items-center justify-center shadow-glow">
-              <PiggyBank className="w-5 h-5 text-primary-foreground" />
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl overflow-hidden bg-white border border-blue-100 shadow-sm">
+              <img src="/finzap-icon.svg" alt="Finzap" className="w-full h-full object-cover" />
             </div>
-            <span className="font-display font-bold text-lg">Controle Financeiro</span>
+            <div className="leading-tight">
+              <span className="font-display font-extrabold text-lg block">Finzap</span>
+              <span className="text-[11px] text-muted-foreground hidden sm:block">Controle financeiro pessoal</span>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <Link to="/login"><Button variant="ghost">Entrar</Button></Link>
@@ -34,7 +37,7 @@ const Landing = () => {
                 <span className="bg-gradient-to-r from-primary to-telegram bg-clip-text text-transparent">do seu jeito.</span>
               </h1>
               <p className="text-lg text-muted-foreground max-w-lg leading-relaxed">
-                Um sistema simples para registrar receitas, despesas, contas, metas e orçamentos. Você pode usar o painel web ou enviar comandos para o seu bot do Telegram.
+                Um sistema simples para registrar receitas, despesas, contas, cartões, faturas e transações. Use o painel web ou envie comandos para o seu bot do Telegram.
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link to="/signup">
@@ -54,8 +57,8 @@ const Landing = () => {
             <div className="relative animate-fade-in">
               <div className="bg-card rounded-3xl shadow-elevated border border-border p-6 max-w-md mx-auto">
                 <div className="flex items-center gap-3 pb-4 border-b border-border">
-                  <div className="w-10 h-10 rounded-full gradient-telegram flex items-center justify-center">
-                    <Send className="w-5 h-5 text-telegram-foreground" />
+                  <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white border border-blue-100 shadow-sm">
+                    <img src="/finzap-icon.svg" alt="Finzap" className="w-full h-full object-cover" />
                   </div>
                   <div>
                     <p className="font-semibold text-sm">Seu bot financeiro</p>
@@ -99,10 +102,10 @@ const Landing = () => {
           {[
             { icon: MessageCircle, color: "telegram", title: "Registro por Telegram", desc: "Envie comandos simples para registrar receitas e despesas." },
             { icon: BarChart3, color: "primary", title: "Painel financeiro", desc: "Acompanhe saldo, categorias, contas e evolução mensal." },
-            { icon: Target, color: "success", title: "Metas e orçamentos", desc: "Defina objetivos e limites mensais para se organizar melhor." },
+            { icon: CreditCard, color: "success", title: "Cartões e faturas", desc: "Controle fechamento, vencimento, compras e parcelamentos." },
             { icon: TrendingUp, color: "primary", title: "Relatórios", desc: "Veja seus dados financeiros por período, categoria e origem." },
             { icon: Shield, color: "destructive", title: "Dados separados", desc: "Cada conta de usuário acessa apenas suas próprias informações." },
-            { icon: PiggyBank, color: "warning", title: "Uso pessoal", desc: "Sem planos pagos, cobranças, upgrades ou páginas de venda." },
+            { icon: BellRing, color: "warning", title: "Notificações", desc: "Receba lembretes e resumo semanal pelo Telegram." },
           ].map((f) => (
             <div key={f.title} className="p-6 rounded-2xl bg-card border border-border shadow-soft hover:shadow-card transition-all">
               <div className={`w-11 h-11 rounded-xl bg-${f.color}-soft flex items-center justify-center mb-4`}>
@@ -135,7 +138,7 @@ const Landing = () => {
       </section>
 
       <footer className="border-t border-border py-8 text-center text-sm text-muted-foreground">
-        Sistema pessoal de controle financeiro com Telegram.
+        Finzap — sistema pessoal de controle financeiro com Telegram.
       </footer>
     </div>
   );
