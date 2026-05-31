@@ -13,6 +13,7 @@ import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
 import Categories from "./pages/Categories";
 import Accounts from "./pages/Accounts";
+import Invoices from "./pages/Invoices";
 import Goals from "./pages/Goals";
 import Budgets from "./pages/Budgets";
 import Reports from "./pages/Reports";
@@ -38,6 +39,7 @@ const App = () => (
             <Route path="transactions" element={<Transactions />} />
             <Route path="categories" element={<Categories />} />
             <Route path="accounts" element={<Accounts />} />
+            <Route path="invoices" element={<Invoices />} />
             <Route path="goals" element={<Goals />} />
             <Route path="budgets" element={<Budgets />} />
             <Route path="reports" element={<Reports />} />
