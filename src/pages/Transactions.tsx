@@ -63,12 +63,13 @@ const getPresetRange = (preset: PeriodPreset) => {
   return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)) };
 };
 
-const getInvoiceMonth = (purchaseDate: string, closingDay?: number | null, offset = 0) => {
+const getInvoiceMonth = (purchaseDate: string, closingDay?: number | null, dueDay?: number | null, offset = 0) => {
   const purchase = new Date(`${purchaseDate}T12:00:00`);
   const closing = Number(closingDay || 0);
-  // Se a compra ocorreu no dia de fechamento ou depois dele, entra na próxima fatura.
-  const baseMonthOffset = closing > 0 && purchase.getDate() >= closing ? 1 : 0;
-  return iso(addMonths(new Date(purchase.getFullYear(), purchase.getMonth(), 1), baseMonthOffset + offset));
+  const due = Number(dueDay || 0);
+  const closingMonthOffset = closing > 0 && purchase.getDate() >= closing ? 1 : 0;
+  const dueMonthOffset = closing > 0 && due > 0 && due <= closing ? 1 : 0;
+  return iso(addMonths(new Date(purchase.getFullYear(), purchase.getMonth(), 1), closingMonthOffset + dueMonthOffset + offset));
 };
 
 const getDueDateFromInvoiceMonth = (invoiceMonth: string, dueDay?: number | null) => {
@@ -220,7 +221,7 @@ const Transactions = () => {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente para salvar a transação.");
       const account = selectedAccount;
-      const singleInvoiceMonth = account?.type === "credit" ? getInvoiceMonth(date, account.statement_closing_day) : null;
+      const singleInvoiceMonth = account?.type === "credit" ? getInvoiceMonth(date, account.statement_closing_day, account.payment_due_day) : null;
       const singleDueDate = txType === "expense" && account?.type === "credit" ? getDueDateFromInvoiceMonth(singleInvoiceMonth || date, account.payment_due_day) : date;
       const basePayload = {
         account_id: accountId,
@@ -243,7 +244,7 @@ const Transactions = () => {
       } else if (totalInstallments > 1 && txType === "expense" && account?.type === "credit") {
         const installmentAmount = Math.round((numericAmount / totalInstallments) * 100) / 100;
         const rows = Array.from({ length: totalInstallments }, (_, index) => {
-          const invoiceMonth = getInvoiceMonth(date, account.statement_closing_day, index);
+          const invoiceMonth = getInvoiceMonth(date, account.statement_closing_day, account.payment_due_day, index);
           const dueDate = getDueDateFromInvoiceMonth(invoiceMonth, account.payment_due_day);
           const amountForInstallment = index === totalInstallments - 1 ? Math.round((numericAmount - installmentAmount * (totalInstallments - 1)) * 100) / 100 : installmentAmount;
           return {
