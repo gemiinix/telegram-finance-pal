@@ -44,6 +44,24 @@ type StatusFilter = "all" | "open" | "paid";
 const formatDate = (value?: string | null) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR") : "-";
 const formatMonth = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const monthInputValue = (value: string) => value.slice(0, 7);
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const addMonths = (date: Date, months: number) => new Date(date.getFullYear(), date.getMonth() + months, 1);
+
+const getInvoiceMonthFromClosing = (transaction: TransactionRow, account: AccountRow) => {
+  const sourceDate = transaction.purchase_date || transaction.transaction_date;
+  const purchase = new Date(`${sourceDate}T12:00:00`);
+  const closingDay = Number(account.statement_closing_day || 0);
+  const offset = closingDay > 0 && purchase.getDate() >= closingDay ? 1 : 0;
+  return iso(addMonths(purchase, offset));
+};
+
+const getDueDateFromInvoiceMonth = (invoiceMonth: string, dueDay?: number | null) => {
+  if (!dueDay) return null;
+  const base = new Date(`${invoiceMonth}T12:00:00`);
+  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  const day = Math.min(Number(dueDay), lastDay);
+  return iso(new Date(base.getFullYear(), base.getMonth(), day, 12, 0, 0));
+};
 
 const getStorageLogoUrl = (bank: BankLogo | null) => {
   if (!bank) return "";
@@ -133,14 +151,16 @@ const Invoices = () => {
     transactions.forEach((transaction) => {
       const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
       if (!account) return;
-      const month = transaction.invoice_month || transaction.transaction_date.slice(0, 7) + "-01";
+      const month = getInvoiceMonthFromClosing(transaction, account);
+      const calculatedDueDate = getDueDateFromInvoiceMonth(month, account.payment_due_day) || transaction.due_date;
+      const normalizedTransaction = { ...transaction, invoice_month: month, due_date: calculatedDueDate };
       const key = `${account.id}_${month}`;
-      const current = groups.get(key) || { key, account, invoiceMonth: month, dueDate: transaction.due_date, transactions: [], total: 0, paidTotal: 0, pendingTotal: 0, paid: false };
-      current.transactions.push(transaction);
+      const current = groups.get(key) || { key, account, invoiceMonth: month, dueDate: calculatedDueDate, transactions: [], total: 0, paidTotal: 0, pendingTotal: 0, paid: false };
+      current.transactions.push(normalizedTransaction);
       current.total += Number(transaction.amount || 0);
       if (transaction.paid) current.paidTotal += Number(transaction.amount || 0);
       else current.pendingTotal += Number(transaction.amount || 0);
-      if (!current.dueDate && transaction.due_date) current.dueDate = transaction.due_date;
+      if (!current.dueDate && calculatedDueDate) current.dueDate = calculatedDueDate;
       current.paid = current.pendingTotal <= 0;
       groups.set(key, current);
     });
