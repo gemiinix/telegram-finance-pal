@@ -28,7 +28,8 @@ const getInvoiceMonth = (transaction: TransactionRow, account: AccountRow) => {
   const dueDay = Number(account.payment_due_day || 0);
   const closingMonthOffset = closingDay > 0 && purchase.getDate() >= closingDay ? 1 : 0;
   const dueMonthOffset = closingDay > 0 && dueDay > 0 && dueDay <= closingDay ? 1 : 0;
-  return iso(addMonths(purchase, closingMonthOffset + dueMonthOffset));
+  const parcelOffset = transaction.installment_number && transaction.installment_total ? Math.max(0, Number(transaction.installment_number) - 1) : 0;
+  return iso(addMonths(purchase, closingMonthOffset + dueMonthOffset + parcelOffset));
 };
 
 const getDueDate = (invoiceMonth: string, dueDay?: number | null) => {
