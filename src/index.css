@@ -189,8 +189,7 @@
     height: 64px !important;
     border-radius: 24px !important;
     overflow: hidden;
-    background: white url('/finzap-icon.svg') center / cover no-repeat !important;
-    border: 1px solid hsl(213 93% 68% / 0.25);
+    background: url('/finzap-icon.svg') center / cover no-repeat !important;
     box-shadow: 0 12px 24px hsl(222 80% 56% / 0.16);
   }
 
@@ -260,6 +259,35 @@
     body:has(#email) > #root > .min-h-screen.flex > .flex-1:first-child {
       width: 100%;
       max-width: 520px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    form:has(input[type="checkbox"]) {
+      max-height: calc(100vh - 260px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-right: 0.25rem;
+      padding-bottom: 0.75rem;
+      scrollbar-width: thin;
+    }
+
+    form:has(input[type="checkbox"]) > div:last-child {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+      display: flex;
+      width: 100%;
+      padding-top: 0.75rem;
+      padding-bottom: 0.25rem;
+      background: linear-gradient(180deg, hsl(0 0% 100% / 0), hsl(0 0% 100% / 0.96) 28%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    form:has(input[type="checkbox"]) > div:last-child button[type="submit"] {
+      width: 100%;
+      min-height: 44px;
     }
   }
 }
