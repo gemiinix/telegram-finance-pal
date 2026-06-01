@@ -29,6 +29,17 @@ const getPresetRange = (preset: PeriodPreset) => {
   return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)), label: "Mês atual" };
 };
 
+const SummaryCard = ({ title, value, footer, tone = "default" }: { title: string; value: string | number; footer?: string; tone?: "default" | "success" | "danger" }) => {
+  const toneClass = tone === "success" ? "text-success" : tone === "danger" ? "text-destructive" : "text-foreground";
+  return (
+    <Card className="p-4 sm:p-5 shadow-soft border-border min-w-0 overflow-hidden">
+      <p className="text-xs text-muted-foreground truncate">{title}</p>
+      <p className={`font-display text-2xl lg:text-[26px] 2xl:text-3xl leading-tight font-bold mt-1 break-words ${toneClass}`}>{value}</p>
+      {footer && <p className="text-xs text-muted-foreground mt-1 break-words">{footer}</p>}
+    </Card>
+  );
+};
+
 const Reports = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -111,35 +122,35 @@ const Reports = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-7xl">
-      <div className="flex justify-between items-center gap-3">
-        <p className="text-muted-foreground text-sm">Análise detalhada das suas finanças</p>
-        <Button variant="outline" onClick={exportCsv} disabled={filteredTransactions.length === 0}>
+    <div className="space-y-5 w-full max-w-7xl min-w-0 overflow-hidden">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 min-w-0">
+        <p className="text-muted-foreground text-sm break-words">Análise detalhada das suas finanças</p>
+        <Button variant="outline" onClick={exportCsv} disabled={filteredTransactions.length === 0} className="w-full sm:w-auto shrink-0">
           <Download className="w-4 h-4 mr-2" /> Exportar CSV
         </Button>
       </div>
-      <Card className="p-4 shadow-soft border-border">
-        <div className="flex items-center gap-2 mb-3"><CalendarDays className="w-4 h-4 text-primary" /><h2 className="font-display font-bold">Período dos relatórios</h2></div>
-        <div className="grid md:grid-cols-3 gap-3">
-          <div><Label className="text-xs">Período</Label><select value={periodPreset} onChange={(event) => setPreset(event.target.value as PeriodPreset)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"><option value="month">Mês atual</option><option value="last_month">Mês anterior</option><option value="7d">Últimos 7 dias</option><option value="custom">Personalizado</option></select></div>
-          <div><Label className="text-xs">De</Label><Input type="date" value={startDate} onChange={(event) => { setPeriodPreset("custom"); setStartDate(event.target.value); }} className="mt-1.5" /></div>
-          <div><Label className="text-xs">Até</Label><Input type="date" value={endDate} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5" /></div>
+      <Card className="p-4 shadow-soft border-border min-w-0 overflow-hidden">
+        <div className="flex items-center gap-2 mb-3 min-w-0"><CalendarDays className="w-4 h-4 text-primary shrink-0" /><h2 className="font-display font-bold truncate">Período dos relatórios</h2></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 min-w-0">
+          <div className="min-w-0"><Label className="text-xs">Período</Label><select value={periodPreset} onChange={(event) => setPreset(event.target.value as PeriodPreset)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"><option value="month">Mês atual</option><option value="last_month">Mês anterior</option><option value="7d">Últimos 7 dias</option><option value="custom">Personalizado</option></select></div>
+          <div className="min-w-0"><Label className="text-xs">De</Label><Input type="date" value={startDate} onChange={(event) => { setPeriodPreset("custom"); setStartDate(event.target.value); }} className="mt-1.5" /></div>
+          <div className="min-w-0 sm:col-span-2 xl:col-span-1"><Label className="text-xs">Até</Label><Input type="date" value={endDate} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5" /></div>
         </div>
       </Card>
-      {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">{message}</Card>}
+      {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border min-w-0 break-words">{message}</Card>}
       {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando relatórios...</Card>}
-      <div className="grid md:grid-cols-4 gap-4">
-        <Card className="p-5 shadow-soft border-border"><p className="text-xs text-muted-foreground">Transações no período</p><p className="font-display text-3xl font-bold mt-1">{filteredTransactions.length}</p><p className="text-xs text-muted-foreground mt-1">{periodLabel}</p></Card>
-        <Card className="p-5 shadow-soft border-border"><p className="text-xs text-muted-foreground">Receitas</p><p className="font-display text-3xl font-bold mt-1 text-success">{formatCurrency(incomeTotal)}</p></Card>
-        <Card className="p-5 shadow-soft border-border"><p className="text-xs text-muted-foreground">Despesas</p><p className="font-display text-3xl font-bold mt-1">{formatCurrency(expenseTotal)}</p><p className="text-xs text-muted-foreground mt-1">Pagas: {formatCurrency(paidTotal)} · Pendentes: {formatCurrency(pendingTotal)}</p></Card>
-        <Card className="p-5 shadow-soft border-border"><p className="text-xs text-muted-foreground">Resultado</p><p className={`font-display text-3xl font-bold mt-1 ${balance >= 0 ? "text-success" : "text-destructive"}`}>{formatCurrency(balance)}</p></Card>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 min-w-0">
+        <SummaryCard title="Transações no período" value={filteredTransactions.length} footer={periodLabel} />
+        <SummaryCard title="Receitas" value={formatCurrency(incomeTotal)} tone="success" />
+        <SummaryCard title="Despesas" value={formatCurrency(expenseTotal)} footer={`Pagas: ${formatCurrency(paidTotal)} · Pendentes: ${formatCurrency(pendingTotal)}`} />
+        <SummaryCard title="Resultado" value={formatCurrency(balance)} tone={balance >= 0 ? "success" : "danger"} />
       </div>
-      <div className="grid md:grid-cols-3 gap-4">
-        <Card className="p-5 shadow-soft border-border"><p className="text-xs text-muted-foreground flex items-center gap-1"><Send className="w-3 h-3 text-telegram" /> Via Telegram</p><p className="font-display text-3xl font-bold mt-1">{tgCount}</p><p className="text-xs text-muted-foreground mt-1">{formatCurrency(tgTotal)} movimentados</p></Card>
-        <Card className="p-5 shadow-soft border-border md:col-span-2"><p className="text-xs text-muted-foreground">Categoria principal de despesa</p><p className="font-display text-xl font-bold mt-1">{byCat[0]?.name || "Nenhuma despesa"}</p><p className="text-xs text-muted-foreground mt-1">{formatCurrency(byCat[0]?.value || 0)}</p></Card>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 min-w-0">
+        <Card className="p-5 shadow-soft border-border min-w-0 overflow-hidden"><p className="text-xs text-muted-foreground flex items-center gap-1"><Send className="w-3 h-3 text-telegram shrink-0" /> Via Telegram</p><p className="font-display text-2xl lg:text-3xl font-bold mt-1 break-words">{tgCount}</p><p className="text-xs text-muted-foreground mt-1 break-words">{formatCurrency(tgTotal)} movimentados</p></Card>
+        <Card className="p-5 shadow-soft border-border xl:col-span-2 min-w-0 overflow-hidden"><p className="text-xs text-muted-foreground">Categoria principal de despesa</p><p className="font-display text-xl font-bold mt-1 break-words">{byCat[0]?.name || "Nenhuma despesa"}</p><p className="text-xs text-muted-foreground mt-1 break-words">{formatCurrency(byCat[0]?.value || 0)}</p></Card>
       </div>
-      <Card className="p-6 shadow-soft border-border"><h3 className="font-display font-bold mb-4">Despesas por categoria</h3>{byCat.length > 0 ? <ResponsiveContainer width="100%" height={320}><BarChart data={byCat} layout="vertical" margin={{ left: 20 }}><CartesianGrid strokeDasharray="3 3" stroke="hsl(220 18% 92%)" horizontal={false} /><XAxis type="number" stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={value => `R$${value}`} /><YAxis type="category" dataKey="name" stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} width={120} /><Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} /><Bar dataKey="value" radius={[0, 8, 8, 0]} fill="hsl(222 80% 56%)" /></BarChart></ResponsiveContainer> : <div className="h-[220px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Nenhuma despesa neste período.</p></div>}</Card>
-      <Card className="p-6 shadow-soft border-border"><h3 className="font-display font-bold mb-4">Últimas movimentações do período</h3>{filteredTransactions.length > 0 ? <div className="space-y-2">{filteredTransactions.slice(0, 8).map((transaction) => { const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; return <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-secondary/50 px-4 py-3 text-sm"><div><p className="font-medium">{transaction.description}</p><p className="text-xs text-muted-foreground">{category?.name || "Sem categoria"} · {new Date(transaction.transaction_date).toLocaleDateString("pt-BR")} · {transaction.paid ? "Pago" : "Pendente"}</p></div><span className={`font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</span></div>; })}</div> : <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Nenhuma movimentação neste período.</div>}</Card>
+      <Card className="p-4 sm:p-6 shadow-soft border-border min-w-0 overflow-hidden"><h3 className="font-display font-bold mb-4">Despesas por categoria</h3>{byCat.length > 0 ? <div className="min-w-0 overflow-x-auto"><div className="min-w-[520px] sm:min-w-0 h-[320px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={byCat} layout="vertical" margin={{ left: 10, right: 12 }}><CartesianGrid strokeDasharray="3 3" stroke="hsl(220 18% 92%)" horizontal={false} /><XAxis type="number" stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={value => `R$${value}`} /><YAxis type="category" dataKey="name" stroke="hsl(220 10% 46%)" fontSize={12} tickLine={false} axisLine={false} width={110} /><Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} /><Bar dataKey="value" radius={[0, 8, 8, 0]} fill="hsl(222 80% 56%)" /></BarChart></ResponsiveContainer></div></div> : <div className="h-[220px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Nenhuma despesa neste período.</p></div>}</Card>
+      <Card className="p-4 sm:p-6 shadow-soft border-border min-w-0 overflow-hidden"><h3 className="font-display font-bold mb-4">Últimas movimentações do período</h3>{filteredTransactions.length > 0 ? <div className="space-y-2 min-w-0">{filteredTransactions.slice(0, 8).map((transaction) => { const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; return <div key={transaction.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl bg-secondary/50 px-4 py-3 text-sm min-w-0"><div className="min-w-0"><p className="font-medium break-words">{transaction.description}</p><p className="text-xs text-muted-foreground break-words">{category?.name || "Sem categoria"} · {new Date(transaction.transaction_date).toLocaleDateString("pt-BR")} · {transaction.paid ? "Pago" : "Pendente"}</p></div><span className={`font-semibold shrink-0 ${transaction.type === "income" ? "text-success" : ""}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</span></div>; })}</div> : <div className="p-4 rounded-xl bg-secondary/50 text-sm text-muted-foreground">Nenhuma movimentação neste período.</div>}</Card>
     </div>
   );
 };
