@@ -10,7 +10,7 @@ const normalize = (v = "") => String(v).toLowerCase().normalize("NFD").replace(/
 const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace(".", ",")}`;
 const nowBr = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const iso = (d) => d.toISOString().slice(0, 10);
-const addMonths = (date, n) => { const d = new Date(date); d.setMonth(d.getMonth() + n); return d; };
+const addMonths = (date, n) => new Date(date.getFullYear(), date.getMonth() + n, 1);
 const monthStart = (d) => new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
 
 const send = async (chatId, text) => {
@@ -38,9 +38,12 @@ const parseDate = (text) => {
   const d = new Date(y, Number(m[2]) - 1, Number(m[1]), 12, 0, 0);
   return Number.isNaN(d.getTime()) ? nowBr() : iso(d);
 };
+
+// Regra: se a compra ocorreu no dia de fechamento ou depois dele, entra na próxima fatura.
 const invoiceMonth = (purchaseDate, closingDay, i) => {
   const base = new Date(`${purchaseDate}T12:00:00`);
-  const first = closingDay && base.getDate() > Number(closingDay) ? addMonths(base, 1) : base;
+  const closing = Number(closingDay || 0);
+  const first = closing > 0 && base.getDate() >= closing ? addMonths(base, 1) : addMonths(base, 0);
   return monthStart(addMonths(first, i));
 };
 const dueDate = (invoiceMonthIso, dueDay) => {
@@ -109,12 +112,7 @@ const createRows = async (userId, payload) => {
   const r = await supabase.from("transactions").insert(rows); if (r.error) throw r.error; return { category, created: rows.length, each };
 };
 
-const recalc = async (userId) => {
-  const accounts = await supabase.from("accounts").select("id, initial_balance").eq("user_id", userId);
-  const txs = await supabase.from("transactions").select("type, amount, account_id, paid").eq("user_id", userId).in("type", ["income", "expense"]);
-  if (accounts.error) throw accounts.error; if (txs.error) throw txs.error;
-  await Promise.all((accounts.data || []).map(a => { const total = (txs.data || []).filter(t => t.account_id === a.id).reduce((sum, t) => t.type === "income" ? sum + Number(t.amount || 0) : sum - Number(t.amount || 0), 0); return supabase.from("accounts").update({ current_balance: Number(a.initial_balance || 0) + total }).eq("id", a.id).eq("user_id", userId); }));
-};
+const recalc = async () => undefined;
 
 const buildPayloadFromText = async (userId, text) => { const accounts = await getAccounts(userId); const account = findAccount(text, accounts); const type = detectType(text); return { raw_text: text, type, amount: parseAmount(text), category_name: detectCategory(text, type), description: cleanDescription(text), installments: parseInstallments(text), purchase_date: parseDate(text), source: "telegram", account_id: account?.id, account_name: account?.name, account_type: account?.type, statement_closing_day: account?.statement_closing_day, payment_due_day: account?.payment_due_day }; };
 
