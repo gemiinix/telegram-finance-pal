@@ -66,7 +66,8 @@ const getPresetRange = (preset: PeriodPreset) => {
 const getInvoiceMonth = (purchaseDate: string, closingDay?: number | null, offset = 0) => {
   const purchase = new Date(`${purchaseDate}T12:00:00`);
   const closing = Number(closingDay || 0);
-  const baseMonthOffset = closing > 0 && purchase.getDate() > closing ? 1 : 0;
+  // Se a compra ocorreu no dia de fechamento ou depois dele, entra na próxima fatura.
+  const baseMonthOffset = closing > 0 && purchase.getDate() >= closing ? 1 : 0;
   return iso(addMonths(new Date(purchase.getFullYear(), purchase.getMonth(), 1), baseMonthOffset + offset));
 };
 
@@ -107,8 +108,8 @@ const Transactions = () => {
   const accountById = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
   const selectedAccount = accountId ? accountById.get(accountId) : null;
   const canInstallment = txType === "expense" && selectedAccount?.type === "credit" && !editingId;
-
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === txType || category.type === "both"), [categories, txType]);
+
   const filteredTransactions = transactions.filter((transaction) => {
     const txDate = transaction.transaction_date;
     if (startDate && txDate < startDate) return false;
@@ -120,6 +121,7 @@ const Transactions = () => {
     if (filter !== "all" && transaction.type !== filter) return false;
     return true;
   });
+
   const pendingTotal = filteredTransactions.filter((t) => t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
   const paidTotal = filteredTransactions.filter((t) => t.type === "expense" && t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
