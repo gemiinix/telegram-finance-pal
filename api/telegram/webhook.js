@@ -39,12 +39,15 @@ const parseDate = (text) => {
   return Number.isNaN(d.getTime()) ? nowBr() : iso(d);
 };
 
-// Regra: se a compra ocorreu no dia de fechamento ou depois dele, entra na próxima fatura.
-const invoiceMonth = (purchaseDate, closingDay, i) => {
+// invoice_month representa o mês real de vencimento da fatura.
+// Ex.: compra 01/05, fecha 25/05, vence 01/06 => invoice_month 01/06.
+const invoiceMonth = (purchaseDate, closingDay, dueDay, i) => {
   const base = new Date(`${purchaseDate}T12:00:00`);
   const closing = Number(closingDay || 0);
-  const first = closing > 0 && base.getDate() >= closing ? addMonths(base, 1) : addMonths(base, 0);
-  return monthStart(addMonths(first, i));
+  const due = Number(dueDay || 0);
+  const closingMonthOffset = closing > 0 && base.getDate() >= closing ? 1 : 0;
+  const dueMonthOffset = closing > 0 && due > 0 && due <= closing ? 1 : 0;
+  return monthStart(addMonths(base, closingMonthOffset + dueMonthOffset + i));
 };
 const dueDate = (invoiceMonthIso, dueDay) => {
   if (!dueDay) return null;
@@ -104,7 +107,7 @@ const createRows = async (userId, payload) => {
   if (!category) throw new Error("Categoria não encontrada.");
   const n = Number(payload.installments || 1), total = Number(payload.amount || 0), each = Math.round((total / n) * 100) / 100, group = n > 1 ? crypto.randomUUID() : null;
   const rows = Array.from({ length: n }, (_, i) => {
-    const inv = payload.account_type === "credit" ? invoiceMonth(payload.purchase_date, payload.statement_closing_day, i) : monthStart(addMonths(new Date(`${payload.purchase_date}T12:00:00`), i));
+    const inv = payload.account_type === "credit" ? invoiceMonth(payload.purchase_date, payload.statement_closing_day, payload.payment_due_day, i) : monthStart(addMonths(new Date(`${payload.purchase_date}T12:00:00`), i));
     const due = payload.account_type === "credit" ? dueDate(inv, payload.payment_due_day) : null;
     const txDate = due || installmentDate(payload.purchase_date, i);
     return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: txDate, purchase_date: payload.purchase_date, due_date: due, paid: payload.type === "income", paid_at: payload.type === "income" ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
