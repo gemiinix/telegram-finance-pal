@@ -9,7 +9,7 @@ import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
-type AccountRow = { id: string; name: string; current_balance: number | null };
+type AccountRow = { id: string; name: string; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
 type PeriodPreset = "7d" | "month" | "last_month" | "custom";
@@ -68,7 +68,7 @@ const Dashboard = () => {
       }
       const userId = userData.user.id;
       const [accountsResult, categoriesResult, transactionsResult, telegramResult] = await Promise.all([
-        supabase.from("accounts").select("id, name, current_balance").eq("user_id", userId),
+        supabase.from("accounts").select("id, name, initial_balance, current_balance").eq("user_id", userId),
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
         supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("telegram_links").select("id, is_active, telegram_user_id").eq("user_id", userId).eq("is_active", true).not("telegram_user_id", "is", null).limit(1),
@@ -103,6 +103,14 @@ const Dashboard = () => {
   const paidExpense = filtered.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const pendingExpense = filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const result = income - paidExpense;
+
+  const initialBalanceSum = accounts.reduce((sum, account) => sum + Number(account.initial_balance || 0), 0);
+  const beforePeriod = transactions.filter((t) => t.transaction_date < startDate && t.paid === true);
+  const incomeBefore = beforePeriod.filter((t) => t.type === "income").reduce((sum, t) => sum + Number(t.amount), 0);
+  const expenseBefore = beforePeriod.filter((t) => t.type === "expense").reduce((sum, t) => sum + Number(t.amount), 0);
+  const carryOver = initialBalanceSum + incomeBefore - expenseBefore;
+  const totalAvailable = carryOver + income;
+  const periodFinalBalance = totalAvailable - paidExpense;
 
   const expenseByCat = categories.map((category) => ({
     name: category.name,
@@ -142,9 +150,31 @@ const Dashboard = () => {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4">
-        <Card className="p-6 shadow-soft border-border lg:col-span-2">
-          <div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold">Resultado do período</h3><p className="text-xs text-muted-foreground">Receitas menos despesas pagas.</p></div><Badge variant="outline">{formatCurrency(result)}</Badge></div>
-          <div className="h-[240px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="font-display text-4xl font-bold">{formatCurrency(result)}</p></div>
+        <Card className="p-6 shadow-soft border-border lg:col-span-2 rounded-xl">
+          <div className="mb-4"><h3 className="font-display font-bold">Balanço do período</h3><p className="text-xs text-muted-foreground">Inclui saldo remanescente de meses anteriores</p></div>
+          <div className="space-y-2">
+            <div className="flex justify-between items-center py-1">
+              <span className="text-sm text-muted-foreground">Saldo em conta</span>
+              <span className={`text-sm font-medium ${carryOver === 0 ? "text-muted-foreground" : ""}`}>{formatCurrency(carryOver)}</span>
+            </div>
+            <div className="flex justify-between items-center py-1">
+              <span className="text-sm text-success">+ Receitas</span>
+              <span className="text-sm font-medium text-success">{formatCurrency(income)}</span>
+            </div>
+            <div className="flex justify-between items-center py-1">
+              <span className="text-sm font-bold">= Total disponível</span>
+              <span className="text-sm font-bold">{formatCurrency(totalAvailable)}</span>
+            </div>
+            <div className="flex justify-between items-center py-1">
+              <span className="text-sm text-foreground">- Despesas pagas</span>
+              <span className="text-sm font-medium text-foreground">{formatCurrency(paidExpense)}</span>
+            </div>
+            <div className="border-t border-border my-2"></div>
+            <div className="flex justify-between items-center py-1">
+              <span className="text-sm font-bold">= Saldo final</span>
+              <span className={`text-2xl font-bold font-display ${periodFinalBalance >= 0 ? "text-success" : "text-destructive"}`}>{formatCurrency(periodFinalBalance)}</span>
+            </div>
+          </div>
         </Card>
         <Card className="p-6 shadow-soft border-border"><h3 className="font-display font-bold mb-1">Despesas por categoria</h3><p className="text-xs text-muted-foreground mb-4">{periodLabel}</p>{expenseByCat.length > 0 ? <><ResponsiveContainer width="100%" height={160}><PieChart><Pie data={expenseByCat} dataKey="value" cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={2}>{expenseByCat.map((item, index) => <Cell key={index} fill={item.color} />)}</Pie><Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: "1px solid hsl(220 18% 90%)" }} /></PieChart></ResponsiveContainer><div className="space-y-1.5 mt-4">{expenseByCat.slice(0, 4).map(category => <div key={category.name} className="flex items-center justify-between text-sm"><span className="text-muted-foreground">{category.name}</span><span className="font-medium">{formatCurrency(category.value)}</span></div>)}</div></> : <div className="h-[220px] rounded-2xl bg-secondary/50 flex items-center justify-center text-center px-6"><p className="text-sm text-muted-foreground">Nenhuma despesa neste período.</p></div>}</Card>
       </div>
