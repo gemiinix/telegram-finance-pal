@@ -3,11 +3,13 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
 import { toast } from "sonner";
+import ReconcileDialog from "@/components/ReconcileDialog";
+import ReconciliationHistory from "@/components/ReconciliationHistory";
 
 type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
 
@@ -119,7 +121,9 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
   );
 };
 
-const AccountCard = ({ account, onEdit, onDelete }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void }) => {
+const RECONCILABLE_TYPES: AccountType[] = ["bank", "wallet", "pix", "investment", "cash"];
+
+const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void; onReconcile: (account: AccountRow) => void; onHistory: (account: AccountRow) => void }) => {
   const detected = detectBankLogo(account.name);
   const logoUrl = getStorageLogoUrl(detected);
   const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
@@ -136,6 +140,16 @@ const AccountCard = ({ account, onEdit, onDelete }: { account: AccountRow; onEdi
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
+          {RECONCILABLE_TYPES.includes(account.type) && (
+            <>
+              <button type="button" onClick={() => onReconcile(account)} className="p-1.5 rounded-md hover:bg-secondary" title="Conciliar saldo">
+                <Scale className="w-3.5 h-3.5 text-muted-foreground" />
+              </button>
+              <button type="button" onClick={() => onHistory(account)} className="p-1.5 rounded-md hover:bg-secondary" title="Histórico de conciliações">
+                <History className="w-3.5 h-3.5 text-muted-foreground" />
+              </button>
+            </>
+          )}
           <button type="button" onClick={() => onEdit(account)} className="p-1.5 rounded-md hover:bg-secondary" title="Editar conta">
             <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
           </button>
@@ -177,6 +191,8 @@ const Accounts = () => {
   const [statementClosingDay, setStatementClosingDay] = useState("");
   const [paymentDueDay, setPaymentDueDay] = useState("");
   const [message, setMessage] = useState("");
+  const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
+  const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
@@ -461,10 +477,31 @@ const Accounts = () => {
       ) : accounts.length === 0 ? null : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {accounts.map((account) => (
-            <AccountCard key={account.id} account={account} onEdit={startEdit} onDelete={deleteAccount} />
+            <AccountCard
+              key={account.id}
+              account={account}
+              onEdit={startEdit}
+              onDelete={deleteAccount}
+              onReconcile={setReconcileAccount}
+              onHistory={setHistoryAccount}
+            />
           ))}
         </div>
       )}
+
+      <ReconcileDialog
+        open={reconcileAccount !== null}
+        onOpenChange={(open) => { if (!open) setReconcileAccount(null); }}
+        account={reconcileAccount}
+        onSuccess={loadAccounts}
+      />
+
+      <ReconciliationHistory
+        open={historyAccount !== null}
+        onOpenChange={(open) => { if (!open) setHistoryAccount(null); }}
+        accountId={historyAccount?.id || null}
+        accountName={historyAccount?.name || ""}
+      />
     </div>
   );
 };
