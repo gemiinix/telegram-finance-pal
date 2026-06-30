@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Send, Copy, Sparkles, Zap, MessageCircle, RefreshCw, Link2, BellRing, CalendarClock } from "lucide-react";
+import { Send, Copy, Sparkles, Zap, MessageCircle, RefreshCw, Link2, BellRing, CalendarClock, Bot } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -241,6 +241,19 @@ const TelegramAssistant = () => {
       <Card className="p-6 shadow-soft border-border">
         <div className="flex items-center justify-between gap-4 mb-4"><div><h3 className="font-display font-bold text-lg">Testes de notificação</h3><p className="text-xs text-muted-foreground">Execute testes reais pelo Telegram sem abrir URLs manualmente.</p></div><Badge variant="outline">{connected ? "Telegram conectado" : "Conecte primeiro"}</Badge></div>
         <div className="grid sm:grid-cols-2 gap-3"><Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("reminders")}><BellRing className="w-4 h-4 mr-2" /> {testingNotification === "reminders" ? "Testando..." : "Testar lembretes"}</Button><Button variant="outline" disabled={!connected || Boolean(testingNotification)} onClick={() => runNotificationTest("weekly-summary")}><CalendarClock className="w-4 h-4 mr-2" /> {testingNotification === "weekly-summary" ? "Enviando..." : "Enviar resumo agora"}</Button></div>
+      </Card>
+
+      <Card className="p-6 shadow-soft border-border">
+        <div className="flex items-center gap-2 mb-4">
+          <div className="w-9 h-9 rounded-full bg-primary-soft flex items-center justify-center"><Bot className="w-4 h-4 text-primary" /></div>
+          <div><h3 className="font-display font-bold text-lg">Comandos do bot</h3><p className="text-xs text-muted-foreground">Comandos disponíveis no Telegram.</p></div>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/start</p><p className="text-xs text-muted-foreground">Vincular conta ao Telegram</p></div>
+          <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/resumo</p><p className="text-xs text-muted-foreground">Resumo financeiro do mês atual</p></div>
+          <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/pergunta [texto]</p><p className="text-xs text-muted-foreground">Faça uma pergunta sobre suas finanças</p></div>
+          <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">texto livre</p><p className="text-xs text-muted-foreground">Registrar transação por mensagem</p></div>
+        </div>
       </Card>
 
       <Card className="p-6 shadow-soft border-border"><div className="flex items-center justify-between mb-4"><div><h3 className="font-display font-bold text-lg">Próximo teste</h3><p className="text-xs text-muted-foreground">Depois de configurar o webhook, envie uma mensagem real ao bot.</p></div><Badge variant="outline">Telegram real</Badge></div><div className="p-6 rounded-2xl bg-secondary/40 text-sm text-muted-foreground">Exemplo: <code className="bg-card px-2 py-1 rounded text-xs">gastei 45 no mercado</code>. Se estiver vinculado, a transação aparecerá em Transações com origem Telegram.</div></Card>
