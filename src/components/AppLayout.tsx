@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search, CalendarClock } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { GlobalSearch } from "@/components/GlobalSearch";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { supabase } from "@/lib/supabase";
 import { ensureProfile, UserProfile } from "@/lib/profile";
@@ -43,6 +44,7 @@ const AppLayout = () => {
   const navigate = useNavigate();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const currentPage = [...navItems, ...secondaryNavItems].find(n => n.to === location.pathname)?.label || "Dashboard";
 
@@ -149,10 +151,20 @@ const AppLayout = () => {
                 <p className="lg:hidden text-[11px] text-muted-foreground truncate">Finzap</p>
               </div>
               <div className="flex items-center gap-2 sm:gap-3">
-                <div className="hidden md:flex relative premium-input rounded-2xl soft-hover">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input placeholder="Buscar transações..." className="pl-10 w-72 bg-transparent border-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0" />
-                </div>
+                <button
+                  onClick={() => setSearchOpen(true)}
+                  className="hidden md:flex items-center gap-3 premium-input rounded-2xl px-4 py-2.5 w-72 text-sm text-muted-foreground soft-hover"
+                >
+                  <Search className="w-4 h-4" />
+                  <span>Buscar...</span>
+                  <kbd className="ml-auto text-xs bg-secondary px-2 py-0.5 rounded-lg font-mono">⌘K</kbd>
+                </button>
+                <button
+                  onClick={() => setSearchOpen(true)}
+                  className="md:hidden glass-card w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-muted-foreground hover:text-foreground soft-hover"
+                >
+                  <Search className="w-5 h-5" />
+                </button>
                 <button className="glass-card w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-muted-foreground hover:text-foreground soft-hover">
                   <Bell className="w-5 h-5" />
                 </button>
@@ -160,6 +172,7 @@ const AppLayout = () => {
             </div>
           </header>
           <main className="animate-fade-in pb-24 lg:pb-6"><Outlet /></main>
+          <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
         </div>
       </div>
 
