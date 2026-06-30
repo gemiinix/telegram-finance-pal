@@ -15,12 +15,27 @@ const examples = [
   "Paguei 120 de luz hoje",
   "Gastei 45 no mercado",
   "Comprei 80 de gasolina",
+  "assinatura netflix 39 mensal",
 ];
 
 const interpret = (text: string) => {
   const lower = text.toLowerCase();
   const amount = parseFloat((text.match(/\d+([.,]\d+)?/)?.[0] || "0").replace(",", "."));
   let intent = "unknown", category = "Outros", confidence = 0.5;
+
+  // Recurring pattern: "assinatura {nome} {valor} {frequência}"
+  const recurringMatch = lower.match(/^assinatura\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s*(semanal|quinzenal|mensal|anual)?\s*$/);
+  if (recurringMatch) {
+    const freqMap: Record<string, string> = { semanal: "weekly", quinzenal: "biweekly", mensal: "monthly", anual: "yearly" };
+    return {
+      intent: "recurring",
+      category: "Assinaturas",
+      amount: parseFloat(recurringMatch[2].replace(",", ".")),
+      confidence: 0.95,
+      recurringName: recurringMatch[1].trim(),
+      recurringFrequency: freqMap[recurringMatch[3] || "mensal"] || "monthly",
+    };
+  }
 
   if (/recebi|salário|salario|freelance/.test(lower)) { intent = "income"; category = "Salário"; confidence = 0.93; }
   else if (/gastei|paguei|comprei/.test(lower)) {

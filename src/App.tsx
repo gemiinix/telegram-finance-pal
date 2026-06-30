@@ -17,6 +17,7 @@ import Invoices from "./pages/Invoices";
 import Reports from "./pages/Reports";
 import TelegramAssistant from "./pages/TelegramAssistant";
 import Settings from "./pages/Settings";
+import Recurrences from "./pages/Recurrences";
 
 const queryClient = new QueryClient();
 
@@ -39,6 +40,7 @@ const App = () => (
             <Route path="accounts" element={<Accounts />} />
             <Route path="invoices" element={<Invoices />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="recurrences" element={<Recurrences />} />
             <Route path="telegram" element={<TelegramAssistant />} />
             <Route path="settings" element={<Settings />} />
           </Route>
