@@ -23,6 +23,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 import {
   type AutomationRule,
@@ -230,13 +231,32 @@ const AutomationRules = () => {
 
     let error;
     if (editingId) {
+      const beforeRule = rules.find(r => r.id === editingId);
       ({ error } = await supabase
         .from("automation_rules")
         .update(payload)
         .eq("id", editingId)
         .eq("user_id", userData.user.id));
+      if (!error) {
+        logAudit({
+          entity: 'automation_rule',
+          entity_id: editingId,
+          action: 'update',
+          before_data: beforeRule ? { name: beforeRule.name, condition_type: beforeRule.condition_type, condition_value: beforeRule.condition_value, action_type: beforeRule.action_type, action_value: beforeRule.action_value, priority: beforeRule.priority, enabled: beforeRule.enabled } : null,
+          after_data: { name: payload.name, condition_type: payload.condition_type, condition_value: payload.condition_value, action_type: payload.action_type, action_value: payload.action_value, priority: payload.priority, enabled: payload.enabled },
+        });
+      }
     } else {
-      ({ error } = await supabase.from("automation_rules").insert(payload));
+      const { data: newRule, error: insertError } = await supabase.from("automation_rules").insert(payload).select("id").single();
+      error = insertError;
+      if (!error && newRule) {
+        logAudit({
+          entity: 'automation_rule',
+          entity_id: newRule.id,
+          action: 'create',
+          after_data: { name: payload.name, condition_type: payload.condition_type, condition_value: payload.condition_value, action_type: payload.action_type, action_value: payload.action_value, priority: payload.priority, enabled: payload.enabled },
+        });
+      }
     }
 
     if (error) {
@@ -264,6 +284,12 @@ const AutomationRules = () => {
     if (error) {
       toast.error(error.message);
     } else {
+      logAudit({
+        entity: 'automation_rule',
+        entity_id: rule.id,
+        action: 'delete',
+        before_data: { name: rule.name, condition_type: rule.condition_type, condition_value: rule.condition_value, action_type: rule.action_type, action_value: rule.action_value, priority: rule.priority, enabled: rule.enabled },
+      });
       toast.success("Regra excluída!");
       await loadData();
     }
@@ -282,6 +308,14 @@ const AutomationRules = () => {
     if (error) {
       toast.error(error.message);
     } else {
+      logAudit({
+        entity: 'automation_rule',
+        entity_id: rule.id,
+        action: 'update',
+        before_data: { enabled: rule.enabled },
+        after_data: { enabled: !rule.enabled },
+        metadata: { toggle: true },
+      });
       toast.success(rule.enabled ? "Regra desativada." : "Regra ativada.");
       await loadData();
     }

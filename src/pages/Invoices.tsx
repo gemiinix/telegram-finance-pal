@@ -10,6 +10,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, Receip
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { detectBankLogo } from "@/lib/bank-logos";
+import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 
 type AccountRow = { id: string; name: string; type: string; current_balance: number | null; statement_closing_day: number | null; payment_due_day: number | null };
@@ -191,7 +192,7 @@ const Invoices = () => {
       const description = paymentNote
         ? `Pagamento fatura ${displayName} — ${paymentNote}`
         : `Pagamento fatura ${displayName}`;
-      const { error: insertError } = await supabase
+      const { data: paymentTxData, error: insertError } = await supabase
         .from("transactions")
         .insert({
           user_id: userId,
@@ -204,8 +205,19 @@ const Invoices = () => {
           source: "manual",
           account_id: paymentAccountId,
           category_id: categoryId,
-        });
+        })
+        .select("id")
+        .single();
       if (insertError) throw insertError;
+      if (paymentTxData) {
+        logAudit({
+          entity: 'transaction',
+          entity_id: paymentTxData.id,
+          action: 'create',
+          after_data: { type: 'expense', amount, description, account_id: paymentAccountId, paid: true },
+          metadata: { source: 'invoice_payment', invoice_account: paymentInvoice.account.name, invoice_month: paymentInvoice.invoiceMonth },
+        });
+      }
 
       // 4. Decrement current_balance of paying account
       const selectedAccount = payableAccounts.find((a) => a.id === paymentAccountId);

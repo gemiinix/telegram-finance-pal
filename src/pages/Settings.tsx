@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Bell, User, Lock, Send, Save, Clock3, Zap } from "lucide-react";
+import { Bell, User, Lock, Send, Save, Clock3, Zap, History } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { ensureProfile } from "@/lib/profile";
@@ -252,6 +252,21 @@ const Settings = () => {
         </p>
         <a href="/app/automation" className="text-primary font-medium text-sm hover:underline">
           Gerenciar regras de automação →
+        </a>
+      </Card>
+
+      <Card className="p-6 shadow-soft border-border">
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-10 h-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+            <History className="w-5 h-5" />
+          </div>
+          <h2 className="font-display font-bold text-lg">Histórico de Alterações</h2>
+        </div>
+        <p className="text-sm text-muted-foreground mb-4">
+          Veja todas as alterações feitas nas suas transações, contas e regras.
+        </p>
+        <a href="/app/audit" className="text-primary font-medium text-sm hover:underline">
+          Ver histórico completo →
         </a>
       </Card>
 

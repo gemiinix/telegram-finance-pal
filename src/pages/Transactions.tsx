@@ -9,6 +9,7 @@ import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock } from "luci
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
+import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 
 type AccountRow = {
@@ -254,8 +255,16 @@ const Transactions = () => {
       };
 
       if (editingId) {
+        const beforeTx = transactions.find(t => t.id === editingId);
         const { error } = await supabase.from("transactions").update(basePayload).eq("id", editingId).eq("user_id", userData.user.id);
         if (error) throw error;
+        logAudit({
+          entity: 'transaction',
+          entity_id: editingId,
+          action: 'update',
+          before_data: beforeTx ? { type: beforeTx.type, amount: beforeTx.amount, description: beforeTx.description, account_id: beforeTx.account_id, category_id: beforeTx.category_id, paid: beforeTx.paid } : null,
+          after_data: { type: basePayload.type, amount: basePayload.amount, description: basePayload.description, account_id: basePayload.account_id, category_id: basePayload.category_id, paid: basePayload.paid },
+        });
       } else if (totalInstallments > 1 && txType === "expense" && account?.type === "credit") {
         const installmentAmount = Math.round((numericAmount / totalInstallments) * 100) / 100;
         const rows = Array.from({ length: totalInstallments }, (_, index) => {
@@ -276,11 +285,30 @@ const Transactions = () => {
             installment_total: totalInstallments,
           };
         });
-        const { error } = await supabase.from("transactions").insert(rows);
+        const { data: installmentData, error } = await supabase.from("transactions").insert(rows).select("id");
         if (error) throw error;
+        if (installmentData) {
+          for (let i = 0; i < installmentData.length; i++) {
+            logAudit({
+              entity: 'transaction',
+              entity_id: installmentData[i].id,
+              action: 'create',
+              after_data: { ...rows[i], installment_number: rows[i].installment_number, installment_total: rows[i].installment_total },
+              metadata: { batch: true, installment_index: i + 1, total_installments: totalInstallments },
+            });
+          }
+        }
       } else {
-        const { error } = await supabase.from("transactions").insert({ user_id: userData.user.id, ...basePayload, installment_number: null, installment_total: null });
+        const { data: singleData, error } = await supabase.from("transactions").insert({ user_id: userData.user.id, ...basePayload, installment_number: null, installment_total: null }).select("id").single();
         if (error) throw error;
+        if (singleData) {
+          logAudit({
+            entity: 'transaction',
+            entity_id: singleData.id,
+            action: 'create',
+            after_data: { type: basePayload.type, amount: basePayload.amount, description: basePayload.description, account_id: basePayload.account_id, category_id: basePayload.category_id, paid: basePayload.paid },
+          });
+        }
       }
 
       toast.success(editingId ? "Transação atualizada com sucesso!" : totalInstallments > 1 ? "Parcelas criadas com sucesso!" : "Transação salva com sucesso!");
@@ -303,6 +331,13 @@ const Transactions = () => {
       const nextPaid = !transaction.paid;
       const { error } = await supabase.from("transactions").update({ paid: nextPaid, paid_at: nextPaid ? new Date().toISOString() : null }).eq("id", transaction.id).eq("user_id", userData.user.id);
       if (error) throw error;
+      logAudit({
+        entity: 'transaction',
+        entity_id: transaction.id,
+        action: nextPaid ? 'pay' : 'unpay',
+        before_data: { paid: transaction.paid },
+        after_data: { paid: nextPaid },
+      });
       toast.success(nextPaid ? "Marcado como pago." : "Marcado como pendente.");
       await loadData();
     } catch (error: any) {
@@ -319,6 +354,12 @@ const Transactions = () => {
       if (!userData.user) throw new Error("Faça login novamente para excluir a transação.");
       const { error } = await supabase.from("transactions").delete().eq("id", transaction.id).eq("user_id", userData.user.id);
       if (error) throw error;
+      logAudit({
+        entity: 'transaction',
+        entity_id: transaction.id,
+        action: 'delete',
+        before_data: { type: transaction.type, amount: transaction.amount, description: transaction.description, account_id: transaction.account_id, category_id: transaction.category_id, paid: transaction.paid },
+      });
       if (editingId === transaction.id) resetForm();
       toast.success("Transação excluída com sucesso!");
       await loadData();

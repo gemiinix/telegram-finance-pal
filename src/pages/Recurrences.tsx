@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
+import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 
 /* ------------------------------------------------------------------ */
@@ -236,13 +237,32 @@ const Recurrences = () => {
 
     let error;
     if (editingId) {
+      const beforeRec = recurrences.find(r => r.id === editingId);
       ({ error } = await supabase
         .from("recurring_transactions")
         .update(payload)
         .eq("id", editingId)
         .eq("user_id", userData.user.id));
+      if (!error) {
+        logAudit({
+          entity: 'recurring_transaction',
+          entity_id: editingId,
+          action: 'update',
+          before_data: beforeRec ? { title: beforeRec.title, amount: beforeRec.amount, frequency: beforeRec.frequency, next_due: beforeRec.next_due, active: beforeRec.active, account_id: beforeRec.account_id, category_id: beforeRec.category_id } : null,
+          after_data: { title: payload.title, amount: payload.amount, frequency: payload.frequency, next_due: payload.next_due, active: payload.active, account_id: payload.account_id, category_id: payload.category_id },
+        });
+      }
     } else {
-      ({ error } = await supabase.from("recurring_transactions").insert(payload));
+      const { data: newRec, error: insertError } = await supabase.from("recurring_transactions").insert(payload).select("id").single();
+      error = insertError;
+      if (!error && newRec) {
+        logAudit({
+          entity: 'recurring_transaction',
+          entity_id: newRec.id,
+          action: 'create',
+          after_data: { title: payload.title, amount: payload.amount, frequency: payload.frequency, next_due: payload.next_due, active: payload.active, account_id: payload.account_id, category_id: payload.category_id },
+        });
+      }
     }
 
     if (error) {
@@ -270,6 +290,12 @@ const Recurrences = () => {
     if (error) {
       toast.error(error.message);
     } else {
+      logAudit({
+        entity: 'recurring_transaction',
+        entity_id: rec.id,
+        action: 'delete',
+        before_data: { title: rec.title, amount: rec.amount, frequency: rec.frequency, next_due: rec.next_due, active: rec.active, account_id: rec.account_id, category_id: rec.category_id },
+      });
       toast.success("Recorrência excluída!");
       await loadData();
     }
@@ -288,6 +314,14 @@ const Recurrences = () => {
     if (error) {
       toast.error(error.message);
     } else {
+      logAudit({
+        entity: 'recurring_transaction',
+        entity_id: rec.id,
+        action: 'update',
+        before_data: { active: rec.active },
+        after_data: { active: !rec.active },
+        metadata: { toggle: true },
+      });
       toast.success(rec.active ? "Recorrência desativada." : "Recorrência ativada.");
       await loadData();
     }

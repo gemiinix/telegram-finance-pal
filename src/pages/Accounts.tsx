@@ -7,6 +7,7 @@ import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Tr
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
+import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 import ReconcileDialog from "@/components/ReconcileDialog";
 import ReconciliationHistory from "@/components/ReconciliationHistory";
@@ -301,6 +302,7 @@ const Accounts = () => {
       };
 
       if (editingId) {
+        const beforeAccount = accounts.find(a => a.id === editingId);
         const { error } = await supabase
           .from("accounts")
           .update(payload)
@@ -308,14 +310,29 @@ const Accounts = () => {
           .eq("user_id", userData.user.id);
 
         if (error) throw error;
+        logAudit({
+          entity: 'account',
+          entity_id: editingId,
+          action: 'update',
+          before_data: beforeAccount ? { name: beforeAccount.name, type: beforeAccount.type, initial_balance: beforeAccount.initial_balance, current_balance: beforeAccount.current_balance } : null,
+          after_data: { name: payload.name, type: payload.type, initial_balance: payload.initial_balance, current_balance: payload.current_balance },
+        });
         toast.success("Conta atualizada com sucesso!");
       } else {
-        const { error } = await supabase.from("accounts").insert({
+        const { data: newAccount, error } = await supabase.from("accounts").insert({
           user_id: userData.user.id,
           ...payload,
-        });
+        }).select("id").single();
 
         if (error) throw error;
+        if (newAccount) {
+          logAudit({
+            entity: 'account',
+            entity_id: newAccount.id,
+            action: 'create',
+            after_data: { name: payload.name, type: payload.type, initial_balance: payload.initial_balance, current_balance: payload.current_balance },
+          });
+        }
         toast.success("Conta criada com sucesso!");
       }
 
@@ -364,6 +381,12 @@ const Accounts = () => {
         .eq("user_id", userData.user.id);
 
       if (error) throw error;
+      logAudit({
+        entity: 'account',
+        entity_id: account.id,
+        action: 'delete',
+        before_data: { name: account.name, type: account.type, initial_balance: account.initial_balance, current_balance: account.current_balance },
+      });
 
       if (editingId === account.id) resetForm();
       toast.success("Conta excluída com sucesso!");
