@@ -4,13 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, ReceiptText, RotateCcw, X } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, ReceiptText, RotateCcw, X, Wallet } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { detectBankLogo } from "@/lib/bank-logos";
 import { toast } from "sonner";
 
-type AccountRow = { id: string; name: string; type: string; statement_closing_day: number | null; payment_due_day: number | null };
+type AccountRow = { id: string; name: string; type: string; current_balance: number | null; statement_closing_day: number | null; payment_due_day: number | null };
+type PayableAccountRow = { id: string; name: string; type: string; current_balance: number | null };
 type TransactionRow = { id: string; account_id: string | null; description: string; amount: number; type: string; transaction_date: string; purchase_date: string | null; due_date: string | null; invoice_month: string | null; paid: boolean | null; installment_number: number | null; installment_total: number | null };
 type InvoiceGroup = { key: string; account: AccountRow; invoiceMonth: string; dueDate: string | null; transactions: TransactionRow[]; total: number; paidTotal: number; pendingTotal: number; paid: boolean };
 type StatusFilter = "all" | "open" | "paid";
@@ -63,6 +66,16 @@ const Invoices = () => {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
 
+  // Payment modal state
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentInvoice, setPaymentInvoice] = useState<InvoiceGroup | null>(null);
+  const [payableAccounts, setPayableAccounts] = useState<PayableAccountRow[]>([]);
+  const [paymentAccountId, setPaymentAccountId] = useState("");
+  const [paymentDate, setPaymentDate] = useState(iso(new Date()));
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentNote, setPaymentNote] = useState("");
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     setMessage("");
@@ -74,7 +87,7 @@ const Invoices = () => {
     }
     const userId = userData.user.id;
     const [accountsResult, transactionsResult] = await Promise.all([
-      supabase.from("accounts").select("id, name, type, statement_closing_day, payment_due_day").eq("user_id", userId).eq("type", "credit").order("name", { ascending: true }),
+      supabase.from("accounts").select("id, name, type, current_balance, statement_closing_day, payment_due_day").eq("user_id", userId).eq("type", "credit").order("name", { ascending: true }),
       supabase.from("transactions").select("id, account_id, description, amount, type, transaction_date, purchase_date, due_date, invoice_month, paid, installment_number, installment_total").eq("user_id", userId).eq("type", "expense").order("transaction_date", { ascending: true }),
     ]);
     if (accountsResult.error) setMessage(accountsResult.error.message);
@@ -119,18 +132,164 @@ const Invoices = () => {
   const clearFilters = () => { setSelectedMonth(""); setSelectedAccountId("all"); setStatusFilter("open"); };
   const toggleExpanded = (key: string) => setExpandedKeys((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
 
-  const updateInvoicePaidStatus = async (invoice: InvoiceGroup, paid: boolean) => {
+  // Open payment modal — fetches non-credit accounts and pre-fills values
+  const openPaymentModal = async (invoice: InvoiceGroup) => {
+    // Prevent paying an already-paid invoice
+    if (invoice.paid) {
+      toast.info("Esta fatura já foi liquidada.");
+      return;
+    }
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) { toast.error("Faça login novamente."); return; }
+    const { data: accs, error } = await supabase
+      .from("accounts")
+      .select("id, name, type, current_balance")
+      .eq("user_id", userData.user.id)
+      .neq("type", "credit")
+      .order("name", { ascending: true });
+    if (error) { toast.error(error.message); return; }
+    setPayableAccounts((accs || []) as PayableAccountRow[]);
+    setPaymentInvoice(invoice);
+    setPaymentAccountId("");
+    setPaymentDate(iso(new Date()));
+    setPaymentAmount(invoice.pendingTotal.toFixed(2));
+    setPaymentNote("");
+    setPaymentModalOpen(true);
+  };
+
+  // Confirm payment — atomic: mark paid + create transaction + update balance
+  const confirmPayment = async () => {
+    if (!paymentInvoice || !paymentAccountId) return;
+    const amount = parseFloat(paymentAmount);
+    if (isNaN(amount) || amount <= 0) { toast.error("Informe um valor válido."); return; }
+    try {
+      setPaymentProcessing(true);
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error("Faça login novamente.");
+      const userId = userData.user.id;
+
+      // 1. Mark all invoice transactions as paid
+      const ids = paymentInvoice.transactions.map((t) => t.id);
+      const { error: updateError } = await supabase
+        .from("transactions")
+        .update({ paid: true, paid_at: new Date().toISOString() })
+        .in("id", ids)
+        .eq("user_id", userId);
+      if (updateError) throw updateError;
+
+      // 2. Find "Outros" category (existing, never create new)
+      const { data: categories } = await supabase
+        .from("categories")
+        .select("id")
+        .eq("user_id", userId)
+        .ilike("name", "Outros")
+        .limit(1);
+      const categoryId = categories && categories.length > 0 ? categories[0].id : null;
+
+      // 3. Create real payment transaction on the paying account
+      const displayName = detectBankLogo(paymentInvoice.account.name)?.label || paymentInvoice.account.name;
+      const description = paymentNote
+        ? `Pagamento fatura ${displayName} — ${paymentNote}`
+        : `Pagamento fatura ${displayName}`;
+      const { error: insertError } = await supabase
+        .from("transactions")
+        .insert({
+          user_id: userId,
+          type: "expense",
+          amount,
+          description,
+          transaction_date: paymentDate,
+          paid: true,
+          paid_at: new Date().toISOString(),
+          source: "manual",
+          account_id: paymentAccountId,
+          category_id: categoryId,
+        });
+      if (insertError) throw insertError;
+
+      // 4. Decrement current_balance of paying account
+      const selectedAccount = payableAccounts.find((a) => a.id === paymentAccountId);
+      if (selectedAccount) {
+        const newBalance = (selectedAccount.current_balance ?? 0) - amount;
+        const { error: balanceError } = await supabase
+          .from("accounts")
+          .update({ current_balance: newBalance })
+          .eq("id", paymentAccountId)
+          .eq("user_id", userId);
+        if (balanceError) throw balanceError;
+      }
+
+      toast.success("Fatura paga com sucesso!");
+      setPaymentModalOpen(false);
+      await loadData();
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível registrar o pagamento.");
+    } finally {
+      setPaymentProcessing(false);
+    }
+  };
+
+  // Undo payment — marks transactions as unpaid, removes payment transaction, restores balance
+  const undoPayment = async (invoice: InvoiceGroup) => {
     try {
       setSavingId(invoice.key);
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente.");
-      const ids = invoice.transactions.map((transaction) => transaction.id);
-      const { error } = await supabase.from("transactions").update({ paid, paid_at: paid ? new Date().toISOString() : null }).in("id", ids).eq("user_id", userData.user.id);
-      if (error) throw error;
-      toast.success(paid ? "Fatura marcada como paga." : "Pagamento da fatura desfeito.");
+      const userId = userData.user.id;
+
+      // Mark invoice transactions as unpaid
+      const ids = invoice.transactions.map((t) => t.id);
+      const { error: updateError } = await supabase
+        .from("transactions")
+        .update({ paid: false, paid_at: null })
+        .in("id", ids)
+        .eq("user_id", userId);
+      if (updateError) throw updateError;
+
+      // Find and delete the payment transaction + restore account balance
+      const displayName = detectBankLogo(invoice.account.name)?.label || invoice.account.name;
+      const paymentDesc = `Pagamento fatura ${displayName}`;
+      const { data: paymentTxns } = await supabase
+        .from("transactions")
+        .select("id, account_id, amount")
+        .eq("user_id", userId)
+        .eq("type", "expense")
+        .eq("source", "manual")
+        .ilike("description", `${paymentDesc}%`)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (paymentTxns && paymentTxns.length > 0) {
+        const paymentTxn = paymentTxns[0];
+        // Restore account balance
+        if (paymentTxn.account_id) {
+          const { data: accData } = await supabase
+            .from("accounts")
+            .select("current_balance")
+            .eq("id", paymentTxn.account_id)
+            .eq("user_id", userId)
+            .single();
+          if (accData) {
+            const restoredBalance = (accData.current_balance ?? 0) + Number(paymentTxn.amount);
+            await supabase
+              .from("accounts")
+              .update({ current_balance: restoredBalance })
+              .eq("id", paymentTxn.account_id)
+              .eq("user_id", userId);
+          }
+        }
+        // Delete the payment transaction
+        await supabase
+          .from("transactions")
+          .delete()
+          .eq("id", paymentTxn.id)
+          .eq("user_id", userId);
+      }
+
+      toast.success("Pagamento da fatura desfeito.");
       await loadData();
     } catch (error: any) {
-      toast.error(error?.message || "Não foi possível atualizar a fatura.");
+      toast.error(error?.message || "Não foi possível desfazer o pagamento.");
     } finally {
       setSavingId(null);
     }
@@ -163,10 +322,101 @@ const Invoices = () => {
             <div className="grid grid-cols-3 gap-3 mb-4"><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Total</p><p className="font-bold">{formatCurrency(invoice.total)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pago</p><p className="font-bold text-success">{formatCurrency(invoice.paidTotal)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div></div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground mb-4"><div className="flex items-center gap-2"><CalendarDays className="w-4 h-4" /><span>Vencimento: {formatDate(invoice.dueDate)}</span></div><button type="button" onClick={() => toggleExpanded(invoice.key)} className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-foreground"><ListChecks className="w-3.5 h-3.5" />{isExpanded ? "Ocultar compras" : `Ver compras (${invoice.transactions.length})`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} /></button></div>
             <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-80 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}><div className="space-y-2 max-h-72 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2">{invoice.transactions.map((transaction) => <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm gap-3"><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p></div><div className="text-right flex-shrink-0"><p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</span></div></div>)}</div></div>
-            {!invoice.paid ? <Button type="button" disabled={Boolean(savingId)} onClick={() => updateInvoicePaidStatus(invoice, true)} className="w-full gradient-primary text-primary-foreground shadow-glow"><CheckCircle2 className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Marcar fatura como paga"}</Button> : <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => updateInvoicePaidStatus(invoice, false)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento"}</Button>}
+            {!invoice.paid ? <Button type="button" disabled={Boolean(savingId)} onClick={() => openPaymentModal(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow"><CheckCircle2 className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Marcar fatura como paga"}</Button> : <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => undoPayment(invoice)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento"}</Button>}
           </Card>;
         })}
       </div>
+
+      {/* Payment Modal */}
+      <Dialog open={paymentModalOpen} onOpenChange={(open) => { if (!paymentProcessing) setPaymentModalOpen(open); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-primary" />
+              Registrar pagamento da fatura
+            </DialogTitle>
+            <DialogDescription>
+              {paymentInvoice && (
+                <>
+                  {detectBankLogo(paymentInvoice.account.name)?.label || paymentInvoice.account.name}
+                  {" — "}
+                  <span className="capitalize">{formatMonth(paymentInvoice.invoiceMonth)}</span>
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div>
+              <Label className="text-sm font-medium">Conta de origem *</Label>
+              <select
+                value={paymentAccountId}
+                onChange={(e) => setPaymentAccountId(e.target.value)}
+                className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Selecione uma conta</option>
+                {payableAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} — Saldo: {formatCurrency(acc.current_balance ?? 0)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <Label className="text-sm font-medium">Data do pagamento</Label>
+              <Input
+                type="date"
+                value={paymentDate}
+                onChange={(e) => setPaymentDate(e.target.value)}
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <Label className="text-sm font-medium">Valor (R$)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <Label className="text-sm font-medium">Observação (opcional)</Label>
+              <Textarea
+                placeholder="Ex: Pagamento parcial, juros, etc."
+                value={paymentNote}
+                onChange={(e) => setPaymentNote(e.target.value)}
+                className="mt-1.5 min-h-[60px]"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={paymentProcessing}
+              onClick={() => setPaymentModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={!paymentAccountId || paymentProcessing}
+              onClick={confirmPayment}
+              className="gradient-primary text-primary-foreground shadow-glow"
+            >
+              <CheckCircle2 className="w-4 h-4 mr-2" />
+              {paymentProcessing ? "Processando..." : "Confirmar pagamento"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
