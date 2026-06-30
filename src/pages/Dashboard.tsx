@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import CashFlowProjection from "@/components/CashFlowProjection";
 import FinancialAssistant from "@/components/FinancialAssistant";
+import FinancialSummary from "@/components/FinancialSummary";
 
 type AccountRow = { id: string; name: string; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
@@ -160,6 +161,8 @@ const Dashboard = () => {
         <StatCard label="Despesas pagas" value={formatCurrency(paidExpense)} icon={CheckCircle2} tone="success" subtitle="Pago" />
         <StatCard label="Despesas pendentes" value={formatCurrency(pendingExpense)} icon={Clock} tone="warning" subtitle="Pendente" />
       </div>
+
+      <FinancialSummary />
 
       <CashFlowProjection />
 

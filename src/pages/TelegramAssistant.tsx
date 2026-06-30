@@ -252,6 +252,7 @@ const TelegramAssistant = () => {
           <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/start</p><p className="text-xs text-muted-foreground">Vincular conta ao Telegram</p></div>
           <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/resumo</p><p className="text-xs text-muted-foreground">Resumo financeiro do mês atual</p></div>
           <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/pergunta [texto]</p><p className="text-xs text-muted-foreground">Faça uma pergunta sobre suas finanças</p></div>
+          <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">/insights</p><p className="text-xs text-muted-foreground">Receba insights e resumo financeiro do período</p></div>
           <div className="p-3 rounded-xl bg-secondary/50"><p className="text-sm font-semibold font-mono">texto livre</p><p className="text-xs text-muted-foreground">Registrar transação por mensagem</p></div>
         </div>
       </Card>
