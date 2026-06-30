@@ -3,14 +3,26 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Download, Send, CalendarDays } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Download, Send, CalendarDays, Bookmark, X } from "lucide-react";
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
 type PeriodPreset = "7d" | "month" | "last_month" | "custom";
+type SavedView = {
+  id: string;
+  name: string;
+  filters_json: {
+    periodPreset: PeriodPreset;
+    startDate: string;
+    endDate: string;
+  };
+};
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 const startOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), 1);
@@ -48,6 +60,20 @@ const Reports = () => {
   const [endDate, setEndDate] = useState(getPresetRange("month").end);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
+  const [viewName, setViewName] = useState("");
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+
+  const loadSavedViews = async () => {
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) return;
+    const { data, error } = await supabase
+      .from("saved_views")
+      .select("id, name, filters_json")
+      .eq("user_id", userData.user.id)
+      .order("created_at", { ascending: true });
+    if (!error && data) setSavedViews(data as SavedView[]);
+  };
 
   useEffect(() => {
     const loadData = async () => {
@@ -71,7 +97,69 @@ const Reports = () => {
       setLoading(false);
     };
     loadData();
+    loadSavedViews();
   }, []);
+
+  const defaultStartDate = getPresetRange("month").start;
+  const defaultEndDate = getPresetRange("month").end;
+
+  const isDefaultFilters = periodPreset === "month" && startDate === defaultStartDate && endDate === defaultEndDate;
+
+  const handleSaveView = async () => {
+    const trimmedName = viewName.trim();
+    if (!trimmedName) {
+      toast.error("O nome da visão não pode ser vazio.");
+      return;
+    }
+    if (savedViews.some((v) => v.name.toLowerCase() === trimmedName.toLowerCase())) {
+      toast.error(`Já existe uma visão com o nome "${trimmedName}".`);
+      return;
+    }
+    if (isDefaultFilters) {
+      toast.error("Nenhum filtro personalizado para salvar. Altere o período antes de salvar.");
+      return;
+    }
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) {
+      toast.error("Faça login novamente.");
+      return;
+    }
+    const { error } = await supabase.from("saved_views").insert({
+      user_id: userData.user.id,
+      name: trimmedName,
+      filters_json: { periodPreset, startDate, endDate },
+    });
+    if (error) {
+      if (error.code === "23505") {
+        toast.error(`Já existe uma visão com o nome "${trimmedName}".`);
+      } else {
+        toast.error("Erro ao salvar visão: " + error.message);
+      }
+      return;
+    }
+    toast.success(`Visão "${trimmedName}" salva com sucesso!`);
+    setViewName("");
+    setShowSaveDialog(false);
+    loadSavedViews();
+  };
+
+  const handleApplyView = (view: SavedView) => {
+    setPeriodPreset(view.filters_json.periodPreset);
+    setStartDate(view.filters_json.startDate);
+    setEndDate(view.filters_json.endDate);
+    toast.info(`Visão "${view.name}" aplicada`);
+  };
+
+  const handleDeleteView = async (e: React.MouseEvent, viewId: string, viewNameStr: string) => {
+    e.stopPropagation();
+    const { error } = await supabase.from("saved_views").delete().eq("id", viewId);
+    if (error) {
+      toast.error("Erro ao excluir visão: " + error.message);
+      return;
+    }
+    toast.success(`Visão "${viewNameStr}" excluída.`);
+    loadSavedViews();
+  };
 
   const setPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
@@ -137,6 +225,64 @@ const Reports = () => {
           <div className="min-w-0 sm:col-span-2 xl:col-span-1"><Label className="text-xs">Até</Label><Input type="date" value={endDate} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5" /></div>
         </div>
       </Card>
+      <Card className="p-4 shadow-soft border-border min-w-0 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 mb-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bookmark className="w-4 h-4 text-primary shrink-0" />
+            <h2 className="font-display font-bold truncate">Visões salvas</h2>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setShowSaveDialog(true)} className="shrink-0">
+            <Bookmark className="w-3.5 h-3.5 mr-1.5" /> Salvar visão atual
+          </Button>
+        </div>
+        {savedViews.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {savedViews.map((view) => (
+              <Badge
+                key={view.id}
+                variant="secondary"
+                className="cursor-pointer hover:bg-secondary/80 transition-colors gap-1.5 pr-1 text-sm py-1 pl-2.5"
+                onClick={() => handleApplyView(view)}
+              >
+                {view.name}
+                <button
+                  onClick={(e) => handleDeleteView(e, view.id, view.name)}
+                  className="ml-0.5 rounded-full p-0.5 hover:bg-destructive/20 hover:text-destructive transition-colors"
+                  aria-label={`Excluir visão ${view.name}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Nenhuma visão salva. Altere os filtros e salve para acessar rapidamente.</p>
+        )}
+      </Card>
+      <Dialog open={showSaveDialog} onOpenChange={setShowSaveDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Salvar visão</DialogTitle>
+            <DialogDescription>Dê um nome para esta combinação de filtros.</DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Label htmlFor="view-name" className="text-xs">Nome da visão</Label>
+            <Input
+              id="view-name"
+              value={viewName}
+              onChange={(e) => setViewName(e.target.value)}
+              placeholder="Ex: Semana atual, Último mês..."
+              className="mt-1.5"
+              onKeyDown={(e) => { if (e.key === "Enter") handleSaveView(); }}
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => { setShowSaveDialog(false); setViewName(""); }}>Cancelar</Button>
+            <Button onClick={handleSaveView}>Salvar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border min-w-0 break-words">{message}</Card>}
       {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando relatórios...</Card>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 min-w-0">
