@@ -146,7 +146,7 @@ const AppLayout = () => {
         </aside>
 
         <div className="flex-1 min-w-0">
-          <header className="floating-panel sticky top-3 lg:top-4 z-30 px-4 sm:px-5 py-3 sm:py-4 mb-4 lg:mb-6">
+          <header className="floating-panel px-4 sm:px-5 py-3 sm:py-4 mb-4 lg:mb-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="font-display font-extrabold text-lg sm:text-xl text-foreground truncate">{currentPage}</h1>
