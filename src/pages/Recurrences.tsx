@@ -71,22 +71,34 @@ const EMPTY_FORM = {
 /* ------------------------------------------------------------------ */
 
 function advanceDate(dateStr: string, frequency: Frequency): string {
-  const d = new Date(dateStr + "T00:00:00");
+  const [y, m, d] = dateStr.split("-").map(Number);
+
   switch (frequency) {
-    case "weekly":
-      d.setDate(d.getDate() + 7);
-      break;
-    case "biweekly":
-      d.setDate(d.getDate() + 14);
-      break;
-    case "monthly":
-      d.setMonth(d.getMonth() + 1);
-      break;
-    case "yearly":
-      d.setFullYear(d.getFullYear() + 1);
-      break;
+    case "weekly": {
+      const date = new Date(y, m - 1, d + 7);
+      return date.toISOString().slice(0, 10);
+    }
+    case "biweekly": {
+      const date = new Date(y, m - 1, d + 14);
+      return date.toISOString().slice(0, 10);
+    }
+    case "monthly": {
+      const targetMonth = m; // next month (0-indexed: m-1+1 = m)
+      const targetYear = targetMonth > 11 ? y + 1 : y;
+      const actualMonth = targetMonth > 11 ? 0 : targetMonth;
+      // Get last day of target month
+      const lastDay = new Date(targetYear, actualMonth + 1, 0).getDate();
+      const clampedDay = Math.min(d, lastDay);
+      return `${targetYear}-${String(actualMonth + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+    }
+    case "yearly": {
+      const targetYear = y + 1;
+      // Handle Feb 29 in non-leap years
+      const lastDay = new Date(targetYear, m - 1 + 1, 0).getDate();
+      const clampedDay = Math.min(d, lastDay);
+      return `${targetYear}-${String(m).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+    }
   }
-  return d.toISOString().slice(0, 10);
 }
 
 function isOverdue(dateStr: string): boolean {

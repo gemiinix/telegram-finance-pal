@@ -76,7 +76,11 @@ const Reports = () => {
   };
 
   useEffect(() => {
-    const loadData = async () => {
+    loadSavedViews();
+  }, []);
+
+  useEffect(() => {
+    const loadData = async (queryStart: string, queryEnd: string) => {
       setLoading(true);
       setMessage("");
       const { data: userData } = await supabase.auth.getUser();
@@ -88,7 +92,7 @@ const Reports = () => {
       const userId = userData.user.id;
       const [categoriesResult, transactionsResult] = await Promise.all([
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
-        supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }),
+        supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).gte("transaction_date", queryStart).lte("transaction_date", queryEnd).order("transaction_date", { ascending: false }),
       ]);
       if (categoriesResult.error) setMessage(categoriesResult.error.message);
       if (transactionsResult.error) setMessage(transactionsResult.error.message);
@@ -96,9 +100,8 @@ const Reports = () => {
       setTransactions((transactionsResult.data || []) as TransactionRow[]);
       setLoading(false);
     };
-    loadData();
-    loadSavedViews();
-  }, []);
+    loadData(startDate, endDate);
+  }, [startDate, endDate]);
 
   const defaultStartDate = getPresetRange("month").start;
   const defaultEndDate = getPresetRange("month").end;
@@ -171,7 +174,7 @@ const Reports = () => {
   };
 
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
-  const filteredTransactions = transactions.filter((transaction) => (!startDate || transaction.transaction_date >= startDate) && (!endDate || transaction.transaction_date <= endDate));
+  const filteredTransactions = transactions;
   const periodLabel = periodPreset === "custom" ? "Período personalizado" : getPresetRange(periodPreset).label;
   const incomeTotal = filteredTransactions.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const expenseTotal = filteredTransactions.filter((transaction) => transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
