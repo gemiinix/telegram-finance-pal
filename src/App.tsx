@@ -19,6 +19,7 @@ import TelegramAssistant from "./pages/TelegramAssistant";
 import Settings from "./pages/Settings";
 import Recurrences from "./pages/Recurrences";
 import AutomationRules from "./pages/AutomationRules";
+import Importer from "./pages/Importer";
 
 const queryClient = new QueryClient();
 
@@ -44,6 +45,7 @@ const App = () => (
             <Route path="recurrences" element={<Recurrences />} />
             <Route path="telegram" element={<TelegramAssistant />} />
             <Route path="automation" element={<AutomationRules />} />
+            <Route path="import" element={<Importer />} />
             <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<NotFound />} />
