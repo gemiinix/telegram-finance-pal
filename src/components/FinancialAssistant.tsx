@@ -25,7 +25,7 @@ const FinancialAssistant = () => {
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  let nextId = useRef(0);
+  const nextId = useRef(0);
 
   useEffect(() => {
     if (scrollRef.current) {
