@@ -8,6 +8,7 @@ import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock, Calenda
 import { formatCurrency } from "@/lib/mock-data";
 import { supabase } from "@/lib/supabase";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
+import CashFlowProjection from "@/components/CashFlowProjection";
 
 type AccountRow = { id: string; name: string; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
@@ -154,6 +155,8 @@ const Dashboard = () => {
         <StatCard label="Despesas pagas" value={formatCurrency(paidExpense)} icon={CheckCircle2} tone="success" subtitle="Pago" />
         <StatCard label="Despesas pendentes" value={formatCurrency(pendingExpense)} icon={Clock} tone="warning" subtitle="Pendente" />
       </div>
+
+      <CashFlowProjection />
 
       <div className="grid lg:grid-cols-3 gap-4">
         <Card className="p-6 shadow-soft border-border lg:col-span-2 rounded-xl">
