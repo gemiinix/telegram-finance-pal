@@ -25,6 +25,21 @@ const send = async (chatId, text) => {
 };
 
 // ─── AI: Transcrição de áudio via Groq Whisper ───
+const buildMultipart = (fields, fileFieldName, fileBuffer, fileName, fileMimeType) => {
+  const boundary = "----FormBoundary" + Math.random().toString(36).slice(2);
+  const parts = [];
+  for (const [key, value] of Object.entries(fields)) {
+    parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}`);
+  }
+  const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="${fileFieldName}"; filename="${fileName}"\r\nContent-Type: ${fileMimeType}\r\n\r\n`;
+  const fileFooter = `\r\n--${boundary}--\r\n`;
+  const headerBuf = Buffer.from(fileHeader, "utf-8");
+  const fieldsBuf = Buffer.from(parts.join("\r\n") + "\r\n", "utf-8");
+  const footerBuf = Buffer.from(fileFooter, "utf-8");
+  const body = Buffer.concat([fieldsBuf, headerBuf, Buffer.from(fileBuffer), footerBuf]);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+};
+
 const transcribeAudio = async (fileId) => {
   if (!groqKey || !botToken) return null;
   try {
@@ -49,19 +64,20 @@ const transcribeAudio = async (fileId) => {
     const mimeMap = { ogg: "audio/ogg", oga: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", webm: "audio/webm" };
     const mimeType = mimeMap[ext] || "audio/ogg";
 
-    // 4. Monta FormData manualmente com Blob
-    const blob = new Blob([audioBuffer], { type: mimeType });
-    const formData = new FormData();
-    formData.append("file", blob, `audio.${ext}`);
-    formData.append("model", "whisper-large-v3");
-    formData.append("language", "pt");
-    formData.append("response_format", "text");
+    // 4. Monta multipart manualmente (compatível com Vercel serverless)
+    const { body, contentType } = buildMultipart(
+      { model: "whisper-large-v3", language: "pt", response_format: "text" },
+      "file", audioBuffer, `audio.${ext}`, mimeType
+    );
 
     // 5. Envia pra Groq Whisper
     const groqRes = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST",
-      headers: { "Authorization": `Bearer ${groqKey}` },
-      body: formData,
+      headers: {
+        "Authorization": `Bearer ${groqKey}`,
+        "Content-Type": contentType,
+      },
+      body,
     });
     if (!groqRes.ok) {
       console.error("Groq Whisper error:", groqRes.status, await groqRes.text());
@@ -671,9 +687,12 @@ const handleVoice = async (message) => {
   if (link.error) throw link.error;
   if (!link.data) return send(chatId, "🔐 Ainda não conectei seu Telegram. Gere um código na tela Assistente Telegram e envie /start CODIGO.");
 
+  // Verifica duração mínima (Whisper precisa de pelo menos 0.1s)
+  if (voice.duration && voice.duration < 1) return send(chatId, "⚠️ Áudio muito curto! Manda um áudio de pelo menos 2 segundos.");
+
   await send(chatId, "🎤 Transcrevendo seu áudio...");
   const transcript = await transcribeAudio(voice.file_id);
-  if (!transcript) return send(chatId, "😕 Não consegui entender o áudio. Tenta mandar de novo ou digitar o que queria.");
+  if (!transcript) return send(chatId, "😕 Não consegui entender o áudio. Dicas:\n\n• Fale perto do microfone\n• Mande áudio de pelo menos 2 segundos\n• Evite muito barulho de fundo\n\nOu pode digitar o que queria!");
 
   await send(chatId, `📝 Entendi: "${transcript}"`);
 
