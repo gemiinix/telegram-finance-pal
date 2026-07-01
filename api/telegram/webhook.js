@@ -64,6 +64,77 @@ const dueDate = (invoiceMonthIso, dueDay) => {
 const installmentDate = (purchaseDate, i) => iso(addMonths(new Date(`${purchaseDate}T12:00:00`), i));
 const detectType = (text) => /\b(recebi|ganhei|caiu|salario|salário|freelance|pix recebido)\b/.test(normalize(text)) ? "income" : "expense";
 
+const applyAutomationRules = async (userId, description) => {
+  const { data: rules, error } = await supabase
+    .from("automation_rules")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("enabled", true)
+    .order("priority", { ascending: false });
+
+  if (error || !rules) return {};
+
+  const desc = (description || "").toLowerCase();
+  const result = {};
+  const applied = new Set();
+
+  for (const rule of rules) {
+    if (applied.has(rule.action_type)) continue;
+
+    const value = (rule.condition_value || "").toLowerCase();
+    let matched = false;
+
+    switch (rule.condition_type) {
+      case "contains": matched = desc.includes(value); break;
+      case "starts_with": matched = desc.startsWith(value); break;
+      case "equals": matched = desc === value; break;
+      case "regex":
+        try { matched = new RegExp(rule.condition_value, "i").test(description); } catch {}
+        break;
+    }
+
+    if (matched) {
+      applied.add(rule.action_type);
+      if (rule.action_type === "set_category") result.category_id = rule.action_value;
+      if (rule.action_type === "set_account") result.account_id = rule.action_value;
+    }
+  }
+
+  return result;
+};
+
+const learnCategory = async (userId, description, categoryId) => {
+  const clean = (description || "").trim();
+  if (clean.length < 3) return;
+
+  const { data: existing } = await supabase
+    .from("automation_rules")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("condition_value", clean)
+    .eq("action_type", "set_category")
+    .limit(1);
+
+  if (existing && existing.length > 0) return;
+
+  const { data: cat } = await supabase
+    .from("categories")
+    .select("name")
+    .eq("id", categoryId)
+    .single();
+
+  await supabase.from("automation_rules").insert({
+    user_id: userId,
+    name: `Auto: ${clean} → ${cat?.name || 'categoria'}`,
+    condition_type: "contains",
+    condition_value: clean,
+    action_type: "set_category",
+    action_value: categoryId,
+    priority: 5,
+    enabled: true,
+  });
+};
+
 const cleanDescription = (text) => String(text || "")
   .replace(/(?:r\$\s*)?\d+(?:[.,]\d{1,2})?/i, "")
   .replace(/(?:em\s*)?\d{1,2}\s*x\b/gi, "")
@@ -162,14 +233,34 @@ const nextQuestion = async (chatId, userId, telegramUserId, payload) => {
     return send(chatId, "📝 Qual descrição você quer usar para esse lançamento?\n\nExemplos:\nUber\nMercado\nAlmoço\nCurso online");
   }
   if (!payload.category_name) {
-    const categories = await getCategories(userId, payload.type || "expense");
-    await saveState(userId, telegramUserId, "category", payload);
-    return send(chatId, `🏷️ Qual categoria você quer usar?\n\n${categories.map(c => `• ${c.name}`).join("\n") || "Cadastre uma categoria no sistema primeiro."}\n\nResponda com o nome da categoria.`);
+    // Try automation rules before asking
+    const autoResult = await applyAutomationRules(userId, payload.description);
+    if (autoResult.category_id) {
+      const { data: autoCat } = await supabase.from("categories").select("id, name").eq("id", autoResult.category_id).single();
+      if (autoCat) {
+        payload.category_name = autoCat.name;
+        payload.category_auto = true;
+      }
+    }
+    if (!payload.category_name) {
+      const categories = await getCategories(userId, payload.type || "expense");
+      await saveState(userId, telegramUserId, "category", payload);
+      return send(chatId, `🏷️ Qual categoria você quer usar?\n\n${categories.map(c => `• ${c.name}`).join("\n") || "Cadastre uma categoria no sistema primeiro."}\n\nResponda com o nome da categoria.`);
+    }
+  }
+  // Ask paid status for expenses (income is always paid)
+  if (payload.type !== "income" && payload.paid === undefined) {
+    const suggestion = payload.account_type === "credit" ? "Pendente ⏳ (cartão de crédito)" : "Pago ✅";
+    await saveState(userId, telegramUserId, "paid_status", payload);
+    return send(chatId, `💰 Esse valor já foi pago ou está pendente?\n\n• Pago ✅\n• Pendente ⏳\n\n(Dica: débito/PIX geralmente é pago, cartão de crédito é pendente)\n\n💡 Sugestão: ${suggestion}`);
   }
   payload.installments ||= 1;
   payload.purchase_date ||= nowBr();
+  // Default paid for income
+  if (payload.type === "income") payload.paid = true;
   await saveState(userId, telegramUserId, "confirm", payload);
-  return send(chatId, `✨ Confere pra mim?\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${payload.category_name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n\nResponda "sim" para salvar ou "cancelar" para descartar.`);
+  const paidLabel = payload.paid ? "Pago ✅" : "Pendente ⏳";
+  return send(chatId, `✨ Confere pra mim?\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${payload.category_name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n📌 Status: ${paidLabel}\n\nResponda "sim" para salvar ou "cancelar" para descartar.`);
 };
 
 const createRows = async (userId, payload) => {
@@ -182,7 +273,8 @@ const createRows = async (userId, payload) => {
     const inv = payload.account_type === "credit" ? invoiceMonth(payload.purchase_date, payload.statement_closing_day, payload.payment_due_day, i) : monthStart(addMonths(new Date(`${payload.purchase_date}T12:00:00`), i));
     const due = payload.account_type === "credit" ? dueDate(inv, payload.payment_due_day) : null;
     const txDate = due || installmentDate(payload.purchase_date, i);
-    return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: txDate, purchase_date: payload.purchase_date, due_date: due, paid: payload.type === "income", paid_at: payload.type === "income" ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
+    const isPaid = payload.paid === true || (payload.paid === undefined && payload.type === "income");
+    return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: txDate, purchase_date: payload.purchase_date, due_date: due, paid: isPaid, paid_at: isPaid ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
   });
   const r = await supabase.from("transactions").insert(rows);
   if (r.error) throw r.error;
@@ -195,12 +287,29 @@ const buildPayloadFromText = async (userId, text) => {
   const type = detectType(text);
   const categories = await getCategories(userId, type);
   const explicitCategory = findExplicitCategory(text, categories);
+  const desc = cleanDescription(text);
+
+  // Try automation rules if no explicit category
+  let autoCategoryName = null;
+  let categoryAuto = false;
+  if (!explicitCategory) {
+    const autoResult = await applyAutomationRules(userId, desc);
+    if (autoResult.category_id) {
+      const { data: autoCat } = await supabase.from("categories").select("id, name").eq("id", autoResult.category_id).single();
+      if (autoCat) {
+        autoCategoryName = autoCat.name;
+        categoryAuto = true;
+      }
+    }
+  }
+
   return {
     raw_text: text,
     type,
     amount: parseAmount(text),
-    category_name: explicitCategory?.name || null,
-    description: cleanDescription(text),
+    category_name: explicitCategory?.name || autoCategoryName || null,
+    category_auto: explicitCategory ? false : categoryAuto,
+    description: desc,
     installments: parseInstallments(text),
     purchase_date: parseDate(text),
     source: "telegram",
@@ -241,16 +350,34 @@ const handleGuided = async (message, link, state) => {
   if (state.step === "category") {
     const categories = await getCategories(link.user_id, payload.type || "expense");
     const category = findCategoryByText(text, categories);
-    if (category) payload.category_name = category.name;
-    else {
+    if (category) {
+      payload.category_name = category.name;
+      payload.category_auto = false;
+    } else {
       await saveState(link.user_id, telegramUserId, "category", payload);
       return send(chatId, `😅 Não encontrei essa categoria. Escolha uma dessas:\n\n${categories.map(c => `• ${c.name}`).join("\n")}`);
+    }
+  }
+  if (state.step === "paid_status") {
+    if (["pago", "sim", "p", "1"].includes(lower)) payload.paid = true;
+    else if (["pendente", "nao", "não", "n", "2"].includes(lower)) payload.paid = false;
+    else {
+      // Smart default based on account type
+      const defaultPaid = ["bank", "pix", "wallet", "cash"].includes(payload.account_type);
+      payload.paid = defaultPaid;
     }
   }
   if (state.step === "confirm" && ["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
     await clearState(telegramUserId);
     const result = await createRows(link.user_id, payload);
-    return send(chatId, `✅ Salvei!\n\n💵 Total: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments || 1}x\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
+    const paidLabel = payload.paid ? "Pago ✅" : "Pendente ⏳";
+    let msg = `✅ Salvei!\n\n💵 Total: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments || 1}x\n📌 Status: ${paidLabel}`;
+    // Auto-learn: create rule if category was manually chosen
+    if (!payload.category_auto && payload.description && result.category?.id) {
+      await learnCategory(link.user_id, payload.description, result.category.id);
+      msg += `\n\n🧠 Aprendi! Da próxima vez que você mencionar "${payload.description}", vou categorizar automaticamente como ${result.category.name}.`;
+    }
+    return send(chatId, msg);
   }
   await nextQuestion(chatId, link.user_id, telegramUserId, payload);
 };
@@ -263,10 +390,17 @@ const handleMessage = async (message) => {
   const state = await getState(telegramUserId);
   if (state) return handleGuided(message, link.data, state);
   const payload = await buildPayloadFromText(link.data.user_id, text);
-  if (!payload.amount || !payload.account_id || isDescriptionMissing(payload.description) || !payload.category_name) return nextQuestion(chatId, link.data.user_id, telegramUserId, payload);
+  if (!payload.amount || !payload.account_id || isDescriptionMissing(payload.description) || !payload.category_name || (payload.type !== "income" && payload.paid === undefined)) return nextQuestion(chatId, link.data.user_id, telegramUserId, payload);
   const result = await createRows(link.data.user_id, payload);
   await clearState(telegramUserId);
-  await send(chatId, `✅ Prontinho, lancei no sistema!\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
+  const paidLabel = payload.paid ? "Pago ✅" : "Pendente ⏳";
+  let msg = `✅ Prontinho, lancei no sistema!\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n📌 Status: ${paidLabel}`;
+  // Auto-learn: create rule if category was manually chosen
+  if (!payload.category_auto && payload.description && result.category?.id) {
+    await learnCategory(link.data.user_id, payload.description, result.category.id);
+    msg += `\n\n🧠 Aprendi! Da próxima vez que você mencionar "${payload.description}", vou categorizar automaticamente como ${result.category.name}.`;
+  }
+  await send(chatId, msg);
 };
 
 export default async function handler(req, res) {
