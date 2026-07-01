@@ -158,7 +158,7 @@ const Invoices = () => {
     setPaymentModalOpen(true);
   };
 
-  // Confirm payment — atomic: mark paid + create transaction + update balance
+  // Confirm payment — atomic via RPC: mark paid + create transaction in single DB call
   const confirmPayment = async () => {
     if (!paymentInvoice || !paymentAccountId) return;
     const amount = parseFloat(paymentAmount);
@@ -169,16 +169,7 @@ const Invoices = () => {
       if (!userData.user) throw new Error("Faça login novamente.");
       const userId = userData.user.id;
 
-      // 1. Mark all invoice transactions as paid
-      const ids = paymentInvoice.transactions.map((t) => t.id);
-      const { error: updateError } = await supabase
-        .from("transactions")
-        .update({ paid: true, paid_at: new Date().toISOString() })
-        .in("id", ids)
-        .eq("user_id", userId);
-      if (updateError) throw updateError;
-
-      // 2. Find "Outros" category (existing, never create new)
+      // Find "Outros" category
       const { data: categories } = await supabase
         .from("categories")
         .select("id")
@@ -187,39 +178,34 @@ const Invoices = () => {
         .limit(1);
       const categoryId = categories && categories.length > 0 ? categories[0].id : null;
 
-      // 3. Create real payment transaction on the paying account
       const displayName = detectBankLogo(paymentInvoice.account.name)?.label || paymentInvoice.account.name;
       const description = paymentNote
         ? `Pagamento fatura ${displayName} — ${paymentNote}`
         : `Pagamento fatura ${displayName}`;
-      const { data: paymentTxData, error: insertError } = await supabase
-        .from("transactions")
-        .insert({
-          user_id: userId,
-          type: "expense",
-          amount,
-          description,
-          transaction_date: paymentDate,
-          paid: true,
-          paid_at: new Date().toISOString(),
-          source: "manual",
-          account_id: paymentAccountId,
-          category_id: categoryId,
-        })
-        .select("id")
-        .single();
-      if (insertError) throw insertError;
-      if (paymentTxData) {
+
+      const ids = paymentInvoice.transactions.map((t) => t.id);
+
+      const { data: paymentId, error } = await supabase.rpc("pay_invoice", {
+        p_user_id: userId,
+        p_transaction_ids: ids,
+        p_payment_account_id: paymentAccountId,
+        p_amount: amount,
+        p_payment_date: paymentDate,
+        p_description: description,
+        p_category_id: categoryId,
+      });
+
+      if (error) throw error;
+
+      if (paymentId) {
         logAudit({
           entity: 'transaction',
-          entity_id: paymentTxData.id,
+          entity_id: paymentId,
           action: 'create',
           after_data: { type: 'expense', amount, description, account_id: paymentAccountId, paid: true },
           metadata: { source: 'invoice_payment', invoice_account: paymentInvoice.account.name, invoice_month: paymentInvoice.invoiceMonth },
         });
       }
-
-      // 4. Saldo atualizado automaticamente pelo trigger do banco de dados
 
       toast.success("Fatura paga com sucesso!");
       setPaymentModalOpen(false);
@@ -231,7 +217,7 @@ const Invoices = () => {
     }
   };
 
-  // Undo payment — marks transactions as unpaid, removes payment transaction, restores balance
+  // Undo payment — atomic via RPC: marks transactions as unpaid + deletes payment transaction
   const undoPayment = async (invoice: InvoiceGroup) => {
     try {
       setSavingId(invoice.key);
@@ -239,37 +225,17 @@ const Invoices = () => {
       if (!userData.user) throw new Error("Faça login novamente.");
       const userId = userData.user.id;
 
-      // Mark invoice transactions as unpaid
-      const ids = invoice.transactions.map((t) => t.id);
-      const { error: updateError } = await supabase
-        .from("transactions")
-        .update({ paid: false, paid_at: null })
-        .in("id", ids)
-        .eq("user_id", userId);
-      if (updateError) throw updateError;
-
-      // Find and delete the payment transaction + restore account balance
       const displayName = detectBankLogo(invoice.account.name)?.label || invoice.account.name;
       const paymentDesc = `Pagamento fatura ${displayName}`;
-      const { data: paymentTxns } = await supabase
-        .from("transactions")
-        .select("id, account_id, amount")
-        .eq("user_id", userId)
-        .eq("type", "expense")
-        .eq("source", "manual")
-        .ilike("description", `${paymentDesc}%`)
-        .order("created_at", { ascending: false })
-        .limit(1);
+      const ids = invoice.transactions.map((t) => t.id);
 
-      if (paymentTxns && paymentTxns.length > 0) {
-        const paymentTxn = paymentTxns[0];
-        // Exclui a transação de pagamento — o trigger do banco recalcula o saldo automaticamente
-        await supabase
-          .from("transactions")
-          .delete()
-          .eq("id", paymentTxn.id)
-          .eq("user_id", userId);
-      }
+      const { error } = await supabase.rpc("undo_invoice_payment", {
+        p_user_id: userId,
+        p_transaction_ids: ids,
+        p_payment_description_prefix: paymentDesc,
+      });
+
+      if (error) throw error;
 
       toast.success("Pagamento da fatura desfeito.");
       await loadData();

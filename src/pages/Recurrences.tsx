@@ -83,7 +83,7 @@ function advanceDate(dateStr: string, frequency: Frequency): string {
       return date.toISOString().slice(0, 10);
     }
     case "monthly": {
-      const targetMonth = m; // next month (0-indexed: m-1+1 = m)
+      const targetMonth = m; // m is 1-indexed from split; using as 0-indexed in Date() effectively adds 1 month
       const targetYear = targetMonth > 11 ? y + 1 : y;
       const actualMonth = targetMonth > 11 ? 0 : targetMonth;
       // Get last day of target month

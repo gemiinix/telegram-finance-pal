@@ -189,68 +189,6 @@ const createRows = async (userId, payload) => {
   return { category, created: rows.length, each };
 };
 
-const recalc = async (userId) => {
-  if (!userId || !supabase) return;
-  // Busca todas as contas do usuário
-  const { data: userAccounts, error: accError } = await supabase
-    .from("accounts")
-    .select("id, type, initial_balance")
-    .eq("user_id", userId);
-  if (accError || !userAccounts) return;
-
-  for (const account of userAccounts) {
-    if (account.type === "credit") {
-      // Crédito: saldo = -1 * despesas não pagas
-      const { data: unpaid } = await supabase
-        .from("transactions")
-        .select("amount")
-        .eq("account_id", account.id)
-        .eq("type", "expense")
-        .eq("paid", false);
-      const total = (unpaid || []).reduce((s, t) => s + Number(t.amount || 0), 0);
-      await supabase
-        .from("accounts")
-        .update({ current_balance: -1 * total })
-        .eq("id", account.id);
-    } else {
-      // Conta normal: initial_balance + receitas pagas - despesas pagas
-      const { data: paidIncome } = await supabase
-        .from("transactions")
-        .select("amount")
-        .eq("account_id", account.id)
-        .eq("type", "income")
-        .eq("paid", true);
-      const { data: paidExpense } = await supabase
-        .from("transactions")
-        .select("amount")
-        .eq("account_id", account.id)
-        .eq("type", "expense")
-        .eq("paid", true);
-      const { data: paidTransferOut } = await supabase
-        .from("transactions")
-        .select("amount")
-        .eq("account_id", account.id)
-        .eq("type", "transfer")
-        .eq("paid", true);
-      const { data: paidTransferIn } = await supabase
-        .from("transactions")
-        .select("amount")
-        .eq("transfer_account_id", account.id)
-        .eq("type", "transfer")
-        .eq("paid", true);
-      const incomeSum = (paidIncome || []).reduce((s, t) => s + Number(t.amount || 0), 0);
-      const expenseSum = (paidExpense || []).reduce((s, t) => s + Number(t.amount || 0), 0);
-      const transferOutSum = (paidTransferOut || []).reduce((s, t) => s + Number(t.amount || 0), 0);
-      const transferInSum = (paidTransferIn || []).reduce((s, t) => s + Number(t.amount || 0), 0);
-      const balance = Number(account.initial_balance || 0) + incomeSum - expenseSum - transferOutSum + transferInSum;
-      await supabase
-        .from("accounts")
-        .update({ current_balance: balance })
-        .eq("id", account.id);
-    }
-  }
-};
-
 const buildPayloadFromText = async (userId, text) => {
   const accounts = await getAccounts(userId);
   const account = findAccount(text, accounts);
@@ -312,7 +250,6 @@ const handleGuided = async (message, link, state) => {
   if (state.step === "confirm" && ["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
     await clearState(telegramUserId);
     const result = await createRows(link.user_id, payload);
-    await recalc(link.user_id);
     return send(chatId, `✅ Salvei!\n\n💵 Total: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments || 1}x\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
   }
   await nextQuestion(chatId, link.user_id, telegramUserId, payload);
@@ -329,7 +266,6 @@ const handleMessage = async (message) => {
   if (!payload.amount || !payload.account_id || isDescriptionMissing(payload.description) || !payload.category_name) return nextQuestion(chatId, link.data.user_id, telegramUserId, payload);
   const result = await createRows(link.data.user_id, payload);
   await clearState(telegramUserId);
-  await recalc(link.data.user_id);
   await send(chatId, `✅ Prontinho, lancei no sistema!\n\n${payload.type === "income" ? "💰 Receita" : "💸 Despesa"}: ${money(payload.amount)}\n📝 Descrição: ${payload.description}\n🏷️ Categoria: ${result.category.name}\n💳 Conta/cartão: ${payload.account_name}\n🧾 Parcelas: ${payload.installments}x\n📅 Data: ${new Date(`${payload.purchase_date}T12:00:00`).toLocaleDateString("pt-BR")}\n📌 Status: ${payload.type === "income" ? "Pago" : "Pendente"}`);
 };
 

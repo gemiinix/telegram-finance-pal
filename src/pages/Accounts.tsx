@@ -293,16 +293,19 @@ const Accounts = () => {
       const parsedDueDay = type === "credit" ? parseOptionalDay(paymentDueDay, "O dia de vencimento") : null;
 
       const bank = detectBankLogo(cleanName);
-      const payload = {
+      const payload: any = {
         name: cleanName,
         type,
         initial_balance: parsedInitialBalance,
-        current_balance: parsedCurrentBalance,
         color: bank?.color || defaultColorByType[type],
         icon: bank?.fileName || type,
         statement_closing_day: parsedClosingDay,
         payment_due_day: parsedDueDay,
       };
+
+      if (!editingId) {
+        payload.current_balance = parsedInitialBalance;
+      }
 
       if (editingId) {
         const beforeAccount = accounts.find(a => a.id === editingId);
@@ -462,12 +465,7 @@ const Accounts = () => {
               <Label>Saldo inicial</Label>
               <Input value={initialBalance} onChange={(event) => setInitialBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
             </div>
-            {editingId && (
-              <div>
-                <Label>Saldo atual</Label>
-                <Input value={currentBalance} onChange={(event) => setCurrentBalance(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
-              </div>
-            )}
+
             {type === "credit" && (
               <div className="md:col-span-4 rounded-2xl border border-border bg-secondary/30 p-4">
                 <div className="flex items-center gap-2 mb-3">
