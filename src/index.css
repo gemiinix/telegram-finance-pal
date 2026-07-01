@@ -6,7 +6,7 @@
 
 @layer base {
   :root {
-    --background: 220 20% 97%;
+    --background: 220 30% 98%;
     --foreground: 222 25% 12%;
 
     --card: 0 0% 100%;
@@ -15,9 +15,9 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 25% 12%;
 
-    --primary: 217 91% 53%;
+    --primary: 222 80% 56%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 217 100% 96%;
+    --primary-soft: 222 100% 96%;
 
     --secondary: 220 20% 96%;
     --secondary-foreground: 222 25% 12%;
@@ -28,17 +28,17 @@
     --accent: 220 25% 94%;
     --accent-foreground: 222 25% 12%;
 
-    --success: 160 84% 39%;
+    --success: 158 64% 42%;
     --success-foreground: 0 0% 100%;
-    --success-soft: 160 90% 94%;
+    --success-soft: 158 70% 94%;
 
-    --warning: 43 96% 56%;
+    --warning: 38 92% 50%;
     --warning-foreground: 0 0% 100%;
-    --warning-soft: 43 100% 95%;
+    --warning-soft: 38 100% 95%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 72% 56%;
     --destructive-foreground: 0 0% 100%;
-    --destructive-soft: 0 90% 96%;
+    --destructive-soft: 0 80% 96%;
 
     --telegram: 200 84% 51%;
     --telegram-foreground: 0 0% 100%;
@@ -46,28 +46,28 @@
 
     --border: 220 18% 90%;
     --input: 220 18% 92%;
-    --ring: 217 91% 53%;
+    --ring: 222 80% 56%;
 
-    --radius: 1.125rem;
+    --radius: 0.875rem;
 
-    --gradient-primary: linear-gradient(135deg, hsl(217 91% 53%), hsl(213 94% 68%));
-    --gradient-success: linear-gradient(135deg, hsl(160 84% 39%), hsl(160 70% 52%));
+    --gradient-primary: linear-gradient(135deg, hsl(222 80% 56%), hsl(222 90% 65%));
+    --gradient-success: linear-gradient(135deg, hsl(158 64% 42%), hsl(158 70% 52%));
     --gradient-telegram: linear-gradient(135deg, hsl(200 84% 51%), hsl(210 90% 60%));
     --gradient-hero: linear-gradient(135deg, hsl(222 100% 97%), hsl(200 100% 96%));
 
-    --shadow-sm: 0 2px 8px rgba(0,0,0,0.04);
-    --shadow-md: 0 6px 18px rgba(0,0,0,0.06);
-    --shadow-lg: 0 12px 32px rgba(0,0,0,0.08);
-    --shadow-glow: 0 8px 32px -8px hsl(217 91% 53% / 0.35);
+    --shadow-sm: 0 1px 2px 0 hsl(222 30% 20% / 0.04);
+    --shadow-md: 0 4px 12px -2px hsl(222 30% 20% / 0.06), 0 2px 4px -2px hsl(222 30% 20% / 0.04);
+    --shadow-lg: 0 12px 32px -8px hsl(222 30% 20% / 0.10), 0 4px 8px -4px hsl(222 30% 20% / 0.04);
+    --shadow-glow: 0 8px 32px -8px hsl(222 80% 56% / 0.35);
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 222 25% 25%;
-    --sidebar-primary: 217 91% 53%;
+    --sidebar-primary: 222 80% 56%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 220 25% 96%;
     --sidebar-accent-foreground: 222 25% 12%;
     --sidebar-border: 220 18% 92%;
-    --sidebar-ring: 217 91% 53%;
+    --sidebar-ring: 222 80% 56%;
   }
 }
 
@@ -103,25 +103,24 @@
 
   .soft-app-bg {
     background:
-      radial-gradient(circle at top left, hsl(217 91% 53% / 0.10), transparent 30%),
-      radial-gradient(circle at top right, hsl(213 94% 68% / 0.08), transparent 26%),
-      linear-gradient(180deg, hsl(220 20% 97%) 0%, hsl(220 22% 95%) 100%);
+      radial-gradient(circle at top left, hsl(222 90% 65% / 0.10), transparent 30%),
+      radial-gradient(circle at top right, hsl(200 90% 60% / 0.08), transparent 26%),
+      linear-gradient(180deg, hsl(220 35% 98%) 0%, hsl(220 38% 96%) 100%);
   }
 
   .glass-card {
-    background: hsl(0 0% 100%);
+    background: hsl(0 0% 100% / 0.86);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
-    border: 1px solid transparent;
-    border-radius: 18px;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    border: 1px solid hsl(220 18% 90% / 0.86);
+    box-shadow: 0 12px 34px hsl(222 30% 20% / 0.06), 0 3px 12px hsl(222 30% 20% / 0.035);
   }
 
   .floating-panel {
     border-radius: 28px;
-    background: hsl(0 0% 100%);
-    border: 1px solid transparent;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    background: hsl(0 0% 100% / 0.94);
+    border: 1px solid hsl(220 18% 90% / 0.92);
+    box-shadow: 0 20px 55px hsl(222 30% 20% / 0.075), 0 6px 18px hsl(222 30% 20% / 0.04);
   }
 
   .soft-hover {
@@ -130,7 +129,7 @@
 
   .soft-hover:hover {
     transform: translateY(-2px);
-    box-shadow: 0 12px 32px rgba(0,0,0,0.08);
+    box-shadow: 0 14px 28px hsl(222 30% 20% / 0.075), 0 5px 14px hsl(222 30% 20% / 0.045);
   }
 
   .nav-item-hover {
@@ -147,28 +146,16 @@
   }
 
   .premium-input {
-    background: #FFFFFF;
-    border: 1px solid #E5E7EB;
+    background: hsl(0 0% 100% / 0.78);
+    border: 1px solid hsl(220 18% 90% / 0.9);
     box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.6);
     transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
   }
 
   .premium-input:focus-within {
-    border-color: hsl(217 91% 53% / 0.35);
-    box-shadow: 0 0 0 4px hsl(217 91% 53% / 0.10), inset 0 1px 0 hsl(0 0% 100% / 0.7);
+    border-color: hsl(222 80% 56% / 0.35);
+    box-shadow: 0 0 0 4px hsl(222 80% 56% / 0.10), inset 0 1px 0 hsl(0 0% 100% / 0.7);
   }
-
-  .text-page-title { font-size: 30px; font-weight: 700; }
-  .text-subtitle { font-size: 16px; font-weight: 600; }
-  .text-value { font-size: 32px; font-weight: 700; }
-}
-
-/* Global select styling to match inputs */
-select {
-  height: 44px;
-  border-radius: 14px;
-  text-align: center;
-  text-align-last: center;
 }
 
 @layer components {
@@ -178,9 +165,9 @@ select {
     gap: 1.5rem;
     align-items: stretch;
     background:
-      radial-gradient(circle at top left, hsl(217 91% 53% / 0.10), transparent 30%),
-      radial-gradient(circle at top right, hsl(213 94% 68% / 0.10), transparent 28%),
-      linear-gradient(180deg, hsl(220 20% 97%) 0%, hsl(220 22% 95%) 100%);
+      radial-gradient(circle at top left, hsl(222 90% 65% / 0.10), transparent 30%),
+      radial-gradient(circle at top right, hsl(200 90% 60% / 0.10), transparent 28%),
+      linear-gradient(180deg, hsl(220 35% 98%) 0%, hsl(220 38% 96%) 100%);
   }
 
   body:has(#email) > #root > .min-h-screen.flex > .flex-1:first-child {
@@ -188,9 +175,9 @@ select {
     margin: auto;
     flex: 0 1 520px;
     border-radius: 28px;
-    background: hsl(0 0% 100%);
-    border: 1px solid transparent;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    background: hsl(0 0% 100% / 0.94);
+    border: 1px solid hsl(220 18% 90% / 0.92);
+    box-shadow: 0 20px 55px hsl(222 30% 20% / 0.075), 0 6px 18px hsl(222 30% 20% / 0.04);
   }
 
   body:has(#email) > #root > .min-h-screen.flex > .flex-1:first-child > div {
@@ -203,7 +190,7 @@ select {
     border-radius: 24px !important;
     overflow: hidden;
     background: url('/finzap-icon.svg') center / cover no-repeat !important;
-    box-shadow: 0 12px 24px hsl(217 91% 53% / 0.16);
+    box-shadow: 0 12px 24px hsl(222 80% 56% / 0.16);
   }
 
   body:has(#email) a[href="/"] > div:first-child svg {
@@ -223,16 +210,16 @@ select {
 
   body:has(#email) form input {
     height: 48px;
-    border-radius: 14px;
-    background: #FFFFFF;
-    border-color: #E5E7EB;
+    border-radius: 18px;
+    background: hsl(0 0% 100% / 0.82);
+    border-color: hsl(220 18% 90% / 0.95);
     box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.7);
     transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
   }
 
   body:has(#email) form input:focus {
-    border-color: hsl(217 91% 53% / 0.40);
-    box-shadow: 0 0 0 4px hsl(217 91% 53% / 0.10), inset 0 1px 0 hsl(0 0% 100% / 0.75);
+    border-color: hsl(222 80% 56% / 0.40);
+    box-shadow: 0 0 0 4px hsl(222 80% 56% / 0.10), inset 0 1px 0 hsl(0 0% 100% / 0.75);
   }
 
   body:has(#email) form button[type="submit"] {
@@ -251,10 +238,10 @@ select {
     border-radius: 28px;
     background:
       radial-gradient(circle at 18% 20%, hsl(170 85% 58% / 0.18), transparent 34%),
-      radial-gradient(circle at 90% 12%, hsl(217 91% 53% / 0.16), transparent 35%),
+      radial-gradient(circle at 90% 12%, hsl(222 90% 65% / 0.16), transparent 35%),
       hsl(0 0% 100% / 0.80) !important;
-    border: 1px solid transparent;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    border: 1px solid hsl(220 18% 90% / 0.92);
+    box-shadow: 0 20px 55px hsl(222 30% 20% / 0.075), 0 6px 18px hsl(222 30% 20% / 0.04);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
@@ -293,7 +280,7 @@ select {
     form:has(input[type="checkbox"]) input,
     form:has(input[type="checkbox"]) select {
       height: 44px !important;
-      border-radius: 14px !important;
+      border-radius: 12px !important;
     }
 
     form:has(input[type="checkbox"]) select,
