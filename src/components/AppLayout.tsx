@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search, CalendarClock, Upload } from "lucide-react";
+import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search, CalendarClock, Upload, MoreHorizontal } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { supabase } from "@/lib/supabase";
@@ -29,9 +30,14 @@ const mobileNavItems = [
   { to: "/app/transactions", label: "Transações", icon: ArrowLeftRight },
   { to: "/app/accounts", label: "Contas", icon: Wallet },
   { to: "/app/invoices", label: "Faturas", icon: CreditCard },
-  { to: "/app/telegram", label: "Telegram", icon: Send },
-  { to: "/app/recurrences", label: "Recorr.", icon: CalendarClock },
+  { to: "/app/reports", label: "Relatórios", icon: FileBarChart },
+];
+
+const mobileMoreItems = [
+  { to: "/app/recurrences", label: "Recorrências", icon: CalendarClock },
+  { to: "/app/categories", label: "Categorias", icon: Tag },
   { to: "/app/import", label: "Importar", icon: Upload },
+  { to: "/app/telegram", label: "Telegram", icon: Send },
   { to: "/app/settings", label: "Ajustes", icon: Settings },
 ];
 
@@ -178,14 +184,33 @@ const AppLayout = () => {
         </div>
       </div>
 
-      <nav className="lg:hidden fixed left-3 right-3 bottom-3 z-40 floating-panel px-2 py-2 overflow-x-auto">
-        <div className="flex min-w-max gap-1.5">
+      <nav className="lg:hidden fixed left-3 right-3 bottom-3 z-40 floating-panel px-2 py-2">
+        <div className="flex min-w-max gap-1.5 justify-around">
           {mobileNavItems.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex min-w-[72px] flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-[10px] font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
               <item.icon className="w-4 h-4" />
               <span>{item.label}</span>
             </NavLink>
           ))}
+          <Sheet>
+            <SheetTrigger className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition-all text-muted-foreground hover:bg-secondary hover:text-foreground">
+              <MoreHorizontal className="w-4 h-4" />
+              <span>Mais</span>
+            </SheetTrigger>
+            <SheetContent side="bottom" className="rounded-t-2xl pb-8">
+              <SheetHeader>
+                <SheetTitle>Mais opções</SheetTitle>
+              </SheetHeader>
+              <div className="grid grid-cols-3 gap-3 mt-4">
+                {mobileMoreItems.map((item) => (
+                  <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex flex-col items-center justify-center gap-2 rounded-2xl p-4 text-xs font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>
+                    <item.icon className="w-5 h-5" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            </SheetContent>
+          </Sheet>
         </div>
       </nav>
     </div>

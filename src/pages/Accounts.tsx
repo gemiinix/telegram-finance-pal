@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -194,6 +196,7 @@ const Accounts = () => {
   const [message, setMessage] = useState("");
   const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
   const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
+  const [deleteAccountState, setDeleteAccount] = useState<AccountRow | null>(null);
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
@@ -353,11 +356,15 @@ const Accounts = () => {
     }
   };
 
-  const deleteAccount = async (account: AccountRow) => {
+  const deleteAccount = (account: AccountRow) => {
     setMessage("");
+    setDeleteAccount(account);
+  };
 
-    const confirmed = window.confirm(`Excluir a conta "${account.name}"? Essa ação não pode ser desfeita.`);
-    if (!confirmed) return;
+  const handleConfirmDelete = async () => {
+    const account = deleteAccountState;
+    if (!account) return;
+    setDeleteAccount(null);
 
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -533,6 +540,21 @@ const Accounts = () => {
         accountId={historyAccount?.id || null}
         accountName={historyAccount?.name || ""}
       />
+
+      <AlertDialog open={deleteAccountState !== null} onOpenChange={(open) => { if (!open) setDeleteAccount(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir conta?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja excluir a conta "{deleteAccountState?.name}"? Essa ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setDeleteAccount(null)}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmDelete} className="bg-destructive">Excluir</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

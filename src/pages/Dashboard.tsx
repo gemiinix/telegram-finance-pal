@@ -144,7 +144,23 @@ const Dashboard = () => {
         </Link>
       )}
       {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">{message}</Card>}
-      {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando dashboard...</Card>}
+      {loading && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Card key={i} className="p-4 shadow-soft border-border">
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-8 w-28 mt-2" />
+                <Skeleton className="h-4 w-32 mt-2" />
+              </Card>
+            ))}
+          </div>
+          <Card className="p-4 shadow-soft border-border">
+            <Skeleton className="h-4 w-24 mb-4" />
+            <Skeleton className="h-48 w-full" />
+          </Card>
+        </div>
+      )}
 
       <Card className="p-4 shadow-soft border-border">
         <div className="flex items-center gap-2 mb-3"><CalendarDays className="w-4 h-4 text-primary" /><h2 className="font-display font-bold">Período do dashboard</h2></div>

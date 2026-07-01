@@ -5,6 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -125,6 +135,7 @@ const Recurrences = () => {
   const [saving, setSaving] = useState(false);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [generatingAll, setGeneratingAll] = useState(false);
+  const [deleteRecurrence, setDeleteRecurrence] = useState<RecurringTransaction | null>(null);
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -291,8 +302,14 @@ const Recurrences = () => {
     setSaving(false);
   };
 
-  const handleDelete = async (rec: RecurringTransaction) => {
-    if (!confirm(`Excluir a recorrência "${rec.title}"?`)) return;
+  const handleDelete = (rec: RecurringTransaction) => {
+    setDeleteRecurrence(rec);
+  };
+
+  const handleConfirmDelete = async () => {
+    const rec = deleteRecurrence;
+    if (!rec) return;
+    setDeleteRecurrence(null);
 
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
@@ -754,6 +771,21 @@ const Recurrences = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={deleteRecurrence !== null} onOpenChange={(open) => { if (!open) setDeleteRecurrence(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir recorrência?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja excluir a recorrência "{deleteRecurrence?.title}"? Essa ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setDeleteRecurrence(null)}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmDelete} className="bg-destructive">Excluir</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

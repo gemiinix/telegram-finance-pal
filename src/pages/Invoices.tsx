@@ -6,8 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, ReceiptText, RotateCcw, X, Wallet } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, ReceiptText, RotateCcw, X, Wallet, Menu } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
+import { Skeleton } from "@/components/ui/skeleton";
 import { iso, addMonths, formatDate, formatMonth } from "@/lib/date-utils";
 import { getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
@@ -256,7 +257,22 @@ const Invoices = () => {
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground"><span className="rounded-full bg-secondary px-3 py-1">Faturas: {filteredInvoices.length}</span><span className="rounded-full bg-secondary px-3 py-1">Total: {formatCurrency(totals.total)}</span><span className="rounded-full bg-secondary px-3 py-1">Pago: {formatCurrency(totals.paid)}</span><span className="rounded-full bg-secondary px-3 py-1">Pendente: {formatCurrency(totals.pending)}</span></div>
       </Card>
       {message && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">{message}</Card>}
-      {loading && <Card className="p-4 text-sm text-muted-foreground shadow-soft border-border">Carregando faturas...</Card>}
+      {loading && (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="p-4 shadow-soft border-border">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-11 w-11 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="h-6 w-24" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
       {!loading && accounts.length === 0 && <Card className="p-8 text-center shadow-soft border-border"><CreditCard className="w-10 h-10 mx-auto text-muted-foreground mb-3" /><p className="font-semibold">Nenhum cartão de crédito cadastrado.</p><p className="text-sm text-muted-foreground mt-1">Cadastre um cartão em Contas para começar a acompanhar faturas.</p></Card>}
       {!loading && accounts.length > 0 && filteredInvoices.length === 0 && <Card className="p-8 text-center shadow-soft border-border"><ReceiptText className="w-10 h-10 mx-auto text-muted-foreground mb-3" /><p className="font-semibold">Nenhuma fatura encontrada.</p><p className="text-sm text-muted-foreground mt-1">Não há faturas para os filtros selecionados.</p></Card>}
       <div className="grid lg:grid-cols-2 gap-4 items-start">
