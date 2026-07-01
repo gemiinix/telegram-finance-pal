@@ -12,7 +12,7 @@ import CashFlowProjection from "@/components/CashFlowProjection";
 import FinancialAssistant from "@/components/FinancialAssistant";
 import FinancialSummary from "@/components/FinancialSummary";
 
-type AccountRow = { id: string; name: string; initial_balance: number | null; current_balance: number | null };
+type AccountRow = { id: string; name: string; type: string | null; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
 type RecurringRow = { id: string; title: string; amount: number; next_due: string; frequency: string; active: boolean };
@@ -73,7 +73,7 @@ const Dashboard = () => {
       }
       const userId = userData.user.id;
       const [accountsResult, categoriesResult, transactionsResult, telegramResult, recurringResult] = await Promise.all([
-        supabase.from("accounts").select("id, name, initial_balance, current_balance").eq("user_id", userId),
+        supabase.from("accounts").select("id, name, type, initial_balance, current_balance").eq("user_id", userId),
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
         supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("telegram_links").select("id, is_active, telegram_user_id").eq("user_id", userId).eq("is_active", true).not("telegram_user_id", "is", null).limit(1),
@@ -105,7 +105,7 @@ const Dashboard = () => {
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const filtered = transactions.filter((transaction) => (!startDate || transaction.transaction_date >= startDate) && (!endDate || transaction.transaction_date <= endDate));
   const periodLabel = periodPreset === "custom" ? "Personalizado" : getPresetRange(periodPreset).label;
-  const totalBalance = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const totalBalance = accounts.filter(a => a.type !== 'credit').reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const income = filtered.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const paidExpense = filtered.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const pendingExpense = filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);

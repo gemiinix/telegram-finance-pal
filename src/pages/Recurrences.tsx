@@ -386,18 +386,8 @@ const Recurrences = () => {
       return;
     }
 
-    // 3. Update account balance (decrement)
-    if (rec.account_id) {
-      const account = accountMap.get(rec.account_id);
-      if (account) {
-        const newBalance = Number(account.current_balance || 0) - Number(rec.amount);
-        await supabase
-          .from("accounts")
-          .update({ current_balance: newBalance })
-          .eq("id", rec.account_id)
-          .eq("user_id", userId);
-      }
-    }
+    // 3. Account balance is updated automatically by the database trigger
+    //    when the transaction is inserted above — no manual update needed.
 
     // 4. Advance next_due
     const newNextDue = advanceDate(rec.next_due, rec.frequency);

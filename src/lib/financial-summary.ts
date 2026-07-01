@@ -260,10 +260,11 @@ export async function generateSummary(
 
   // f. Account balances
   if (accounts.length > 0) {
-    const totalBalance = accounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
+    const nonCreditAccounts = accounts.filter(a => a.type !== 'credit');
+    const totalBalance = nonCreditAccounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
     insights.push({
       icon: "💰",
-      label: `Saldo total: ${formatCurrency(totalBalance)} em ${accounts.length} conta${accounts.length === 1 ? "" : "s"}`,
+      label: `Saldo em contas: ${formatCurrency(totalBalance)} em ${nonCreditAccounts.length} conta${nonCreditAccounts.length === 1 ? "" : "s"} (excl. cartões)`,
       value: "",
       tone: totalBalance >= 0 ? "positive" : "negative",
     });

@@ -283,11 +283,18 @@ async function handleBalance(intent: QueryIntent, userId: string): Promise<strin
     return `🏦 ${acc.name}: ${formatCurrency(Number(acc.current_balance || 0))}`;
   }
 
-  const total = data.reduce((s, a) => s + Number(a.current_balance || 0), 0);
-  const lines = data.slice(0, 4).map(
+  const nonCredit = data.filter(a => a.type !== 'credit');
+  const creditCards = data.filter(a => a.type === 'credit');
+  const total = nonCredit.reduce((s, a) => s + Number(a.current_balance || 0), 0);
+  const lines = nonCredit.slice(0, 4).map(
     (a) => `• ${a.name}: ${formatCurrency(Number(a.current_balance || 0))}`
   );
-  return `🏦 Saldo total: ${formatCurrency(total)}\n${lines.join("\n")}`;
+  let response = `🏦 Saldo em contas: ${formatCurrency(total)}\n${lines.join("\n")}`;
+  if (creditCards.length > 0) {
+    const creditTotal = creditCards.reduce((s, a) => s + Number(a.current_balance || 0), 0);
+    response += `\n\n💳 Dívida em cartões: ${formatCurrency(creditTotal)}`;
+  }
+  return response;
 }
 
 async function handleInvoice(intent: QueryIntent, userId: string): Promise<string> {
@@ -372,10 +379,10 @@ async function handleProjection(userId: string): Promise<string> {
   // Reuse the same logic from useCashFlowProjection
   const { data: accountRows } = await supabase
     .from("accounts")
-    .select("current_balance")
+    .select("current_balance, type")
     .eq("user_id", userId);
 
-  const currentBalance = (accountRows || []).reduce(
+  const currentBalance = (accountRows || []).filter((row: any) => row.type !== 'credit').reduce(
     (sum, row) => sum + Number(row.current_balance || 0),
     0
   );

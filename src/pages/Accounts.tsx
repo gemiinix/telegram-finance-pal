@@ -197,7 +197,10 @@ const Accounts = () => {
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
-  const total = accounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const nonCreditAccounts = accounts.filter(a => a.type !== 'credit');
+  const creditAccounts = accounts.filter(a => a.type === 'credit');
+  const total = nonCreditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const totalCreditDebt = creditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const shouldShowForm = showForm || (!loading && accounts.length === 0) || Boolean(editingId);
 
   const loadAccounts = async () => {
@@ -401,9 +404,16 @@ const Accounts = () => {
   return (
     <div className="space-y-5 max-w-7xl">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
-        <p className="text-sm opacity-90">Saldo consolidado</p>
+        <p className="text-sm opacity-90">Saldo em contas</p>
         <p className="font-display text-4xl font-bold mt-1">{formatCurrency(total)}</p>
-        <p className="text-sm opacity-80 mt-2">{accounts.length} contas ativas</p>
+        <p className="text-sm opacity-80 mt-2">{nonCreditAccounts.length} conta{nonCreditAccounts.length === 1 ? '' : 's'} (excl. cartões)</p>
+        {creditAccounts.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-white/20">
+            <p className="text-sm opacity-90">Dívida em cartões</p>
+            <p className="font-display text-2xl font-bold mt-1">{formatCurrency(totalCreditDebt)}</p>
+            <p className="text-sm opacity-80 mt-1">{creditAccounts.length} cartão(ões)</p>
+          </div>
+        )}
       </Card>
 
       <div className="flex justify-between items-center">

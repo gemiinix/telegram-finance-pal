@@ -72,7 +72,8 @@ export function useCashFlowProjection(): CashFlowProjection {
         const { data: accountRows, error: accErr } = await supabase
           .from("accounts")
           .select("current_balance")
-          .eq("user_id", userId);
+          .eq("user_id", userId)
+          .neq("type", "credit");
 
         if (accErr) throw accErr;
 
