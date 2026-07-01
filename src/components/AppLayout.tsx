@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search, CalendarClock, Upload, MoreHorizontal } from "lucide-react";
+import { LayoutDashboard, ArrowLeftRight, Tag, Wallet, CreditCard, FileBarChart, Send, Settings, LogOut, Bell, Search, CalendarClock, Upload, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { GlobalSearch } from "@/components/GlobalSearch";
@@ -53,6 +54,17 @@ const AppLayout = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('finzap-sidebar-collapsed') === 'true'; } catch { return false; }
+  });
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem('finzap-sidebar-collapsed', String(next)); } catch {}
+      return next;
+    });
+  };
 
   const currentPage = [...navItems, ...secondaryNavItems].find(n => n.to === location.pathname)?.label || "Dashboard";
 
@@ -104,52 +116,108 @@ const AppLayout = () => {
   return (
     <div className="min-h-screen soft-app-bg p-3 sm:p-4 lg:p-6">
       <div className="mx-auto max-w-full flex gap-6">
-        <aside className="hidden lg:flex w-[292px] shrink-0">
-          <div className="floating-panel w-full min-h-[calc(100vh-48px)] px-5 py-6 flex flex-col">
-            <div className="flex items-center gap-4 mb-8">
-              <BrandIcon />
-              <div>
-                <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block">Finzap</span>
-                <span className="text-xs text-muted-foreground block">Controle financeiro</span>
+        <TooltipProvider delayDuration={200}>
+          <aside
+            className={`hidden lg:flex shrink-0 transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-[80px]' : 'w-[250px]'}`}
+          >
+            <div className="floating-panel w-full min-h-[calc(100vh-48px)] px-3 py-6 flex flex-col overflow-hidden">
+              {/* Brand */}
+              <div className={`flex items-center mb-8 ${sidebarCollapsed ? 'justify-center px-0' : 'gap-4 px-2'}`}>
+                <BrandIcon />
+                <div className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
+                  <span className="font-display font-extrabold text-[20px] leading-tight text-foreground block whitespace-nowrap">Finzap</span>
+                  <span className="text-xs text-muted-foreground block whitespace-nowrap">Controle financeiro</span>
+                </div>
               </div>
-            </div>
 
-            <nav className="flex-1 space-y-2">
-              {navItems.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => navClass(isActive)}>
-                  <item.icon className="w-4.5 h-4.5" />
-                  {item.label}
-                </NavLink>
-              ))}
-
-              <div className="pt-5 mt-5 border-t border-border/80 space-y-2">
-                {secondaryNavItems.map((item) => (
-                  <NavLink key={item.to} to={item.to} className={({ isActive }) => navClass(isActive, item.to.includes("telegram") ? "telegram" : "primary")}>
-                    <item.icon className="w-4.5 h-4.5" />
-                    {item.label}
-                  </NavLink>
+              {/* Nav Items */}
+              <nav className="flex-1 space-y-2">
+                {navItems.map((item) => (
+                  <Tooltip key={item.to}>
+                    <TooltipTrigger asChild>
+                      <NavLink
+                        to={item.to}
+                        end={item.end}
+                        className={({ isActive }) =>
+                          navClass(isActive) + (sidebarCollapsed ? ' justify-center px-0' : '')
+                        }
+                      >
+                        <item.icon className="w-4.5 h-4.5 shrink-0" />
+                        <span className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
+                          {item.label}
+                        </span>
+                      </NavLink>
+                    </TooltipTrigger>
+                    {sidebarCollapsed && (
+                      <TooltipContent side="right" sideOffset={8}>
+                        {item.label}
+                      </TooltipContent>
+                    )}
+                  </Tooltip>
                 ))}
-              </div>
-            </nav>
 
-            <div className="pt-6">
-              <div className="glass-card rounded-[24px] p-3.5 soft-hover">
-                <div className="flex items-center gap-3">
-                  <Avatar className="w-14 h-14 rounded-full ring-4 ring-white shadow-sm">
-                    <AvatarFallback className="avatar-premium text-white font-bold rounded-full text-lg">{initials}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold truncate text-foreground">{profile?.full_name || "Usuário"}</p>
-                    <p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p>
+                <div className="pt-5 mt-5 border-t border-border/80 space-y-2">
+                  {secondaryNavItems.map((item) => (
+                    <Tooltip key={item.to}>
+                      <TooltipTrigger asChild>
+                        <NavLink
+                          to={item.to}
+                          className={({ isActive }) =>
+                            navClass(isActive, item.to.includes("telegram") ? "telegram" : "primary") +
+                            (sidebarCollapsed ? ' justify-center px-0' : '')
+                          }
+                        >
+                          <item.icon className="w-4.5 h-4.5 shrink-0" />
+                          <span className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
+                            {item.label}
+                          </span>
+                        </NavLink>
+                      </TooltipTrigger>
+                      {sidebarCollapsed && (
+                        <TooltipContent side="right" sideOffset={8}>
+                          {item.label}
+                        </TooltipContent>
+                      )}
+                    </Tooltip>
+                  ))}
+                </div>
+              </nav>
+
+              {/* Collapse Toggle */}
+              <div className={`flex ${sidebarCollapsed ? 'justify-center' : 'justify-end'} py-3`}>
+                <button
+                  onClick={toggleSidebar}
+                  title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+                  className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors"
+                >
+                  {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                </button>
+              </div>
+
+              {/* User Profile */}
+              <div className="pt-2">
+                <div className={`glass-card rounded-[24px] p-3.5 soft-hover ${sidebarCollapsed ? 'flex justify-center' : ''}`}>
+                  <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-3'}`}>
+                    <Avatar className={`rounded-full ring-4 ring-white shadow-sm shrink-0 ${sidebarCollapsed ? 'w-10 h-10' : 'w-14 h-14'}`}>
+                      <AvatarFallback className={`avatar-premium text-white font-bold rounded-full ${sidebarCollapsed ? 'text-sm' : 'text-lg'}`}>{initials}</AvatarFallback>
+                    </Avatar>
+                    <div className={`flex-1 min-w-0 transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
+                      <p className="text-sm font-bold truncate text-foreground">{profile?.full_name || "Usuário"}</p>
+                      <p className="text-xs text-muted-foreground truncate">{profile?.email || ""}</p>
+                    </div>
+                    <button
+                      onClick={signOut}
+                      title="Sair"
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center text-muted-foreground hover:bg-white hover:text-foreground soft-hover transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}
+                    >
+                      <LogOut className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button onClick={signOut} title="Sair" className="w-10 h-10 rounded-2xl flex items-center justify-center text-muted-foreground hover:bg-white hover:text-foreground soft-hover">
-                    <LogOut className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
             </div>
-          </div>
-        </aside>
+          </aside>
+        </TooltipProvider>
 
         <div className="flex-1 min-w-0">
           <header className="floating-panel px-4 sm:px-5 py-3 sm:py-4 mb-4 lg:mb-6">
