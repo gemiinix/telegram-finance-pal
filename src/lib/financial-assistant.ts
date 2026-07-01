@@ -312,20 +312,28 @@ async function handleInvoice(intent: QueryIntent, userId: string): Promise<strin
   if (error) return `Erro ao consultar faturas: ${error.message}`;
   if (!accounts || accounts.length === 0) return "Nenhum cartão de crédito encontrado.";
 
-  // For credit accounts, unpaid expenses = fatura pendente
+  // Fetch all unpaid expenses for all credit accounts in ONE query
+  const creditAccountIds = accounts.slice(0, 4).map(a => a.id);
+  const { data: unpaidAll } = await supabase
+    .from("transactions")
+    .select("amount, account_id")
+    .eq("user_id", userId)
+    .in("account_id", creditAccountIds)
+    .eq("type", "expense")
+    .eq("paid", false);
+
+  // Group by account_id in JS
+  const totalsByAccount = new Map<string, number>();
+  for (const t of (unpaidAll || [])) {
+    const current = totalsByAccount.get(t.account_id) || 0;
+    totalsByAccount.set(t.account_id, current + Number(t.amount));
+  }
+
   const lines: string[] = [];
   let grandTotal = 0;
 
   for (const acc of accounts.slice(0, 4)) {
-    const { data: unpaid } = await supabase
-      .from("transactions")
-      .select("amount")
-      .eq("user_id", userId)
-      .eq("account_id", acc.id)
-      .eq("type", "expense")
-      .eq("paid", false);
-
-    const total = (unpaid || []).reduce((s, t) => s + Number(t.amount), 0);
+    const total = totalsByAccount.get(acc.id) || 0;
     grandTotal += total;
     lines.push(`• ${acc.name}: ${formatCurrency(total)} pendente`);
   }

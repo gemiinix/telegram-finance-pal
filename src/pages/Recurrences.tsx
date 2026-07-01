@@ -161,23 +161,28 @@ const Recurrences = () => {
     setCategories((catResult.data || []) as CategoryRow[]);
     setAccounts((accResult.data || []) as AccountRow[]);
 
-    // Check pending (overdue + active + no matching transaction)
+    // Check pending (overdue + active + no matching transaction) — single query
     const today = new Date().toISOString().slice(0, 10);
     const overdueActive = recs.filter((r) => r.active && r.next_due <= today);
     if (overdueActive.length > 0) {
-      const checks = await Promise.all(
-        overdueActive.map((r) =>
-          supabase
-            .from("transactions")
-            .select("id")
-            .eq("user_id", userId)
-            .eq("description", r.title)
-            .eq("transaction_date", r.next_due)
-            .limit(1)
-            .then(({ data }) => ({ recId: r.id, hasTransaction: (data || []).length > 0 }))
-        )
+      const overdueDescriptions = overdueActive.map(r => r.title);
+
+      // Single query: find transactions matching ANY of these descriptions
+      const { data: existingTxns } = await supabase
+        .from("transactions")
+        .select("description, transaction_date")
+        .eq("user_id", userId)
+        .in("description", overdueDescriptions);
+
+      // Cross-reference in JS
+      const existingSet = new Set(
+        (existingTxns || []).map(t => `${t.description}|${t.transaction_date}`)
       );
-      const pending = new Set(checks.filter((c) => !c.hasTransaction).map((c) => c.recId));
+      const pending = new Set(
+        overdueActive
+          .filter(r => !existingSet.has(`${r.title}|${r.next_due}`))
+          .map(r => r.id)
+      );
       setPendingIds(pending);
     } else {
       setPendingIds(new Set());

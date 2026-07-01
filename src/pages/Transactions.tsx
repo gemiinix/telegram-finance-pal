@@ -125,7 +125,7 @@ const Transactions = () => {
   const canInstallment = txType === "expense" && selectedAccount?.type === "credit" && !editingId;
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === txType || category.type === "both"), [categories, txType]);
 
-  const filteredTransactions = transactions
+  const filteredTransactions = useMemo(() => transactions
     .filter((transaction) => {
       const txDate = getTransactionDisplayDate(transaction);
       if (startDate && txDate < startDate) return false;
@@ -137,10 +137,11 @@ const Transactions = () => {
       if (filter !== "all" && transaction.type !== filter) return false;
       return true;
     })
-    .sort((a, b) => getTransactionDisplayDate(b).localeCompare(getTransactionDisplayDate(a)) || b.id.localeCompare(a.id));
+    .sort((a, b) => getTransactionDisplayDate(b).localeCompare(getTransactionDisplayDate(a)) || b.id.localeCompare(a.id)),
+    [transactions, startDate, endDate, q, filter]);
 
-  const pendingTotal = filteredTransactions.filter((t) => t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
-  const paidTotal = filteredTransactions.filter((t) => t.type === "expense" && t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const pendingTotal = useMemo(() => filteredTransactions.filter((t) => t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0), [filteredTransactions]);
+  const paidTotal = useMemo(() => filteredTransactions.filter((t) => t.type === "expense" && t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0), [filteredTransactions]);
 
   const setPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
@@ -167,13 +168,11 @@ const Transactions = () => {
     if (firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
   };
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadMasterData = async () => {
     setMessage("");
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) {
       setMessage("Faça login novamente para carregar suas transações.");
-      setLoading(false);
       return;
     }
     const userId = userData.user.id;
@@ -184,22 +183,47 @@ const Transactions = () => {
       if (insertCategoriesError) setMessage(insertCategoriesError.message);
       else categoriesResult = await supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId).order("name", { ascending: true });
     }
-    const transactionsResult = await supabase.from("transactions").select("id, type, amount, description, transaction_date, purchase_date, due_date, source, account_id, category_id, paid, installment_number, installment_total").eq("user_id", userId).order("purchase_date", { ascending: false, nullsFirst: false }).order("transaction_date", { ascending: false });
     if (accountsResult.error) setMessage(accountsResult.error.message);
     if (categoriesResult.error) setMessage(categoriesResult.error.message);
-    if (transactionsResult.error) setMessage(transactionsResult.error.message);
     const loadedAccounts = (accountsResult.data || []) as AccountRow[];
     const loadedCategories = (categoriesResult.data || []) as CategoryRow[];
     setAccounts(loadedAccounts);
     setCategories(loadedCategories);
-    setTransactions((transactionsResult.data || []) as TransactionRow[]);
     if (!accountId && loadedAccounts[0]) setAccountId(loadedAccounts[0].id);
     const firstExpenseCategory = loadedCategories.find((category) => category.type === "expense" || category.type === "both");
     if (!categoryId && firstExpenseCategory) setCategoryId(firstExpenseCategory.id);
+  };
+
+  const loadTransactions = async (queryStart?: string, queryEnd?: string) => {
+    setLoading(true);
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) {
+      setLoading(false);
+      return;
+    }
+    const userId = userData.user.id;
+    const txQuery = supabase
+      .from("transactions")
+      .select("id, type, amount, description, transaction_date, purchase_date, due_date, source, account_id, category_id, paid, installment_number, installment_total")
+      .eq("user_id", userId);
+    if (queryStart) txQuery.gte("transaction_date", queryStart);
+    if (queryEnd) txQuery.lte("transaction_date", queryEnd);
+    const transactionsResult = await txQuery
+      .order("purchase_date", { ascending: false, nullsFirst: false })
+      .order("transaction_date", { ascending: false });
+    if (transactionsResult.error) setMessage(transactionsResult.error.message);
+    setTransactions((transactionsResult.data || []) as TransactionRow[]);
     setLoading(false);
   };
 
-  useEffect(() => { loadData(); }, []);
+  const loadData = async () => {
+    setLoading(true);
+    await loadMasterData();
+    await loadTransactions(startDate, endDate);
+  };
+
+  useEffect(() => { loadMasterData(); }, []);
+  useEffect(() => { loadTransactions(startDate, endDate); }, [startDate, endDate]);
   useEffect(() => {
     const firstCompatibleCategory = filteredCategories[0];
     if (firstCompatibleCategory && !filteredCategories.some((category) => category.id === categoryId)) setCategoryId(firstCompatibleCategory.id);
@@ -314,7 +338,7 @@ const Transactions = () => {
       toast.success(editingId ? "Transação atualizada com sucesso!" : totalInstallments > 1 ? "Parcelas criadas com sucesso!" : "Transação salva com sucesso!");
       resetForm();
       setFormOpen(false);
-      await loadData();
+      await loadTransactions(startDate, endDate);
     } catch (error: any) {
       const text = error?.message || "Não foi possível salvar a transação.";
       setMessage(text);
@@ -339,7 +363,7 @@ const Transactions = () => {
         after_data: { paid: nextPaid },
       });
       toast.success(nextPaid ? "Marcado como pago." : "Marcado como pendente.");
-      await loadData();
+      await loadTransactions(startDate, endDate);
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível alterar o status.");
     }
@@ -362,7 +386,7 @@ const Transactions = () => {
       });
       if (editingId === transaction.id) resetForm();
       toast.success("Transação excluída com sucesso!");
-      await loadData();
+      await loadTransactions(startDate, endDate);
     } catch (error: any) {
       const text = error?.message || "Não foi possível excluir a transação.";
       setMessage(text);

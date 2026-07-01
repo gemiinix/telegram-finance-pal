@@ -61,9 +61,9 @@ const Dashboard = () => {
   const [message, setMessage] = useState("");
   const [recurringItems, setRecurringItems] = useState<RecurringRow[]>([]);
 
+  // Load master data (accounts, categories, telegram, recurrences) — once on mount
   useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
+    const loadMasterData = async () => {
       setMessage("");
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) {
@@ -72,26 +72,48 @@ const Dashboard = () => {
         return;
       }
       const userId = userData.user.id;
-      const [accountsResult, categoriesResult, transactionsResult, telegramResult, recurringResult] = await Promise.all([
+      const [accountsResult, categoriesResult, telegramResult, recurringResult] = await Promise.all([
         supabase.from("accounts").select("id, name, type, initial_balance, current_balance").eq("user_id", userId),
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
-        supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).order("transaction_date", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("telegram_links").select("id, is_active, telegram_user_id").eq("user_id", userId).eq("is_active", true).not("telegram_user_id", "is", null).limit(1),
         supabase.from("recurring_transactions").select("id, title, amount, next_due, frequency, active").eq("user_id", userId).eq("active", true).order("amount", { ascending: false }),
       ]);
       if (accountsResult.error) setMessage(accountsResult.error.message);
       if (categoriesResult.error) setMessage(categoriesResult.error.message);
-      if (transactionsResult.error) setMessage(transactionsResult.error.message);
       if (telegramResult.error) setMessage(telegramResult.error.message);
       setAccounts((accountsResult.data || []) as AccountRow[]);
       setCategories((categoriesResult.data || []) as CategoryRow[]);
-      setTransactions((transactionsResult.data || []) as TransactionRow[]);
       setTelegramConnected(Boolean(telegramResult.data && telegramResult.data.length > 0));
       setRecurringItems((recurringResult.data || []) as RecurringRow[]);
+    };
+    loadMasterData();
+  }, []);
+
+  // Load transactions with server-side date filter — re-runs when dates change
+  useEffect(() => {
+    const loadTransactions = async () => {
+      setLoading(true);
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) {
+        setLoading(false);
+        return;
+      }
+      const userId = userData.user.id;
+      const txQuery = supabase
+        .from("transactions")
+        .select("id, type, amount, description, transaction_date, source, account_id, category_id, paid")
+        .eq("user_id", userId);
+      if (startDate) txQuery.gte("transaction_date", startDate);
+      if (endDate) txQuery.lte("transaction_date", endDate);
+      const transactionsResult = await txQuery
+        .order("transaction_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (transactionsResult.error) setMessage(transactionsResult.error.message);
+      setTransactions((transactionsResult.data || []) as TransactionRow[]);
       setLoading(false);
     };
-    loadData();
-  }, []);
+    loadTransactions();
+  }, [startDate, endDate]);
 
   const setPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
@@ -103,12 +125,13 @@ const Dashboard = () => {
   };
 
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
-  const filtered = transactions.filter((transaction) => (!startDate || transaction.transaction_date >= startDate) && (!endDate || transaction.transaction_date <= endDate));
+  // Since transactions are now server-side filtered, use them directly
+  const filtered = transactions;
   const periodLabel = periodPreset === "custom" ? "Personalizado" : getPresetRange(periodPreset).label;
-  const totalBalance = accounts.filter(a => a.type !== 'credit').reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
-  const income = filtered.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const paidExpense = filtered.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const pendingExpense = filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const totalBalance = useMemo(() => accounts.filter(a => a.type !== 'credit').reduce((sum, account) => sum + Number(account.current_balance || 0), 0), [accounts]);
+  const income = useMemo(() => filtered.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0), [filtered]);
+  const paidExpense = useMemo(() => filtered.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0), [filtered]);
+  const pendingExpense = useMemo(() => filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0), [filtered]);
   const result = income - paidExpense;
 
   // Carry-over derivado do saldo real das contas (mantido atualizado pelo trigger)
@@ -118,13 +141,13 @@ const Dashboard = () => {
   const totalAvailable = carryOver + income;
   const periodFinalBalance = totalAvailable - paidExpense;
 
-  const expenseByCat = categories.map((category) => ({
+  const expenseByCat = useMemo(() => categories.map((category) => ({
     name: category.name,
     color: category.color || "#64748b",
     value: filtered.filter((transaction) => transaction.category_id === category.id && transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0),
-  })).filter((category) => category.value > 0).sort((a, b) => b.value - a.value).slice(0, 6);
+  })).filter((category) => category.value > 0).sort((a, b) => b.value - a.value).slice(0, 6), [categories, filtered]);
 
-  const latestTransactions = filtered.slice(0, 6);
+  const latestTransactions = useMemo(() => filtered.slice(0, 6), [filtered]);
 
   return (
     <div className="space-y-6 max-w-7xl">
