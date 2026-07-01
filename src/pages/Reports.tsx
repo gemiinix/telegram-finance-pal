@@ -6,14 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Download, Send, CalendarDays, Bookmark, X } from "lucide-react";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
+import { iso, startOfMonth, endOfMonth, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
-type PeriodPreset = "7d" | "month" | "last_month" | "custom";
 type SavedView = {
   id: string;
   name: string;
@@ -22,23 +22,6 @@ type SavedView = {
     startDate: string;
     endDate: string;
   };
-};
-
-const iso = (date: Date) => date.toISOString().slice(0, 10);
-const startOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), 1);
-const endOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth() + 1, 0);
-const getPresetRange = (preset: PeriodPreset) => {
-  const now = new Date();
-  if (preset === "7d") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 6);
-    return { start: iso(start), end: iso(now), label: "Últimos 7 dias" };
-  }
-  if (preset === "last_month") {
-    const base = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    return { start: iso(startOfMonth(base)), end: iso(endOfMonth(base)), label: "Mês anterior" };
-  }
-  return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)), label: "Mês atual" };
 };
 
 const SummaryCard = ({ title, value, footer, tone = "default" }: { title: string; value: string | number; footer?: string; tone?: "default" | "success" | "danger" }) => {

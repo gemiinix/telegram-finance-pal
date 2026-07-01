@@ -21,7 +21,8 @@ import {
   AlertTriangle,
   CalendarClock,
 } from "lucide-react";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
+import { formatDate } from "@/lib/date-utils";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
@@ -106,10 +107,8 @@ function isOverdue(dateStr: string): boolean {
   return dateStr <= today;
 }
 
-function formatDateBR(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-");
-  return `${d}/${m}/${y}`;
-}
+// Use formatDate from @/lib/date-utils (imported above)
+const formatDateBR = formatDate;
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */

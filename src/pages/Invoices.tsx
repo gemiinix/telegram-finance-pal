@@ -7,7 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, ReceiptText, RotateCcw, X, Wallet } from "lucide-react";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
+import { iso, addMonths, formatDate, formatMonth } from "@/lib/date-utils";
+import { getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
 import { detectBankLogo } from "@/lib/bank-logos";
 import { logAudit } from "@/lib/audit-logger";
@@ -19,10 +21,6 @@ type TransactionRow = { id: string; account_id: string | null; description: stri
 type InvoiceGroup = { key: string; account: AccountRow; invoiceMonth: string; dueDate: string | null; transactions: TransactionRow[]; total: number; paidTotal: number; pendingTotal: number; paid: boolean };
 type StatusFilter = "all" | "open" | "paid";
 
-const iso = (date: Date) => date.toISOString().slice(0, 10);
-const addMonths = (date: Date, months: number) => new Date(date.getFullYear(), date.getMonth() + months, 1);
-const formatDate = (value?: string | null) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR") : "-";
-const formatMonth = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const monthInputValue = (value: string) => value.slice(0, 7);
 
 const getInvoiceMonth = (transaction: TransactionRow, account: AccountRow) => {
@@ -38,9 +36,7 @@ const getInvoiceMonth = (transaction: TransactionRow, account: AccountRow) => {
 
 const getDueDate = (invoiceMonth: string, dueDay?: number | null) => {
   if (!dueDay) return null;
-  const base = new Date(`${invoiceMonth}T12:00:00`);
-  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
-  return iso(new Date(base.getFullYear(), base.getMonth(), Math.min(Number(dueDay), lastDay), 12, 0, 0));
+  return getDueDateFromInvoiceMonth(invoiceMonth, dueDay);
 };
 
 const logoPublicUrl = (name: string) => {

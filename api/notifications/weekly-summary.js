@@ -10,7 +10,7 @@ const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, s
 const brNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
 const iso = (date) => date.toISOString().slice(0, 10);
 const formatDate = (value) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
-const formatMoney = (value) => `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
+import { money as formatMoney } from "../lib/format.js";
 
 const getWeekRange = (now = brNow()) => {
   const day = now.getDay();

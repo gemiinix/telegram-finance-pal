@@ -7,7 +7,7 @@ const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
 const supabase = supabaseUrl && serviceKey ? createClient(supabaseUrl, serviceKey) : null;
 
 const normalize = (v = "") => String(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s/.-]/g, " ").replace(/\s+/g, " ").trim();
-const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace(".", ",")}`;
+import { money } from "../lib/format.js";
 const nowBr = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const iso = (d) => d.toISOString().slice(0, 10);
 const addMonths = (date, n) => new Date(date.getFullYear(), date.getMonth() + n, 1);

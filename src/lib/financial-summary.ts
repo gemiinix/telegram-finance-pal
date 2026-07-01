@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
 import {
   startOfDay,
   endOfDay,

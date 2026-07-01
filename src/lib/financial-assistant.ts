@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
+import { iso, startOfMonth, endOfMonth } from "@/lib/date-utils";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,14 +28,6 @@ export interface QueryIntent {
 // ---------------------------------------------------------------------------
 // Helpers — date arithmetic
 // ---------------------------------------------------------------------------
-
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-
-const startOfMonth = (d: Date = new Date()) =>
-  new Date(d.getFullYear(), d.getMonth(), 1);
-
-const endOfMonth = (d: Date = new Date()) =>
-  new Date(d.getFullYear(), d.getMonth() + 1, 0);
 
 const addDays = (base: Date, n: number) => {
   const d = new Date(base);

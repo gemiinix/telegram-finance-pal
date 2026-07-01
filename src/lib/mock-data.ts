@@ -63,13 +63,5 @@ export const accounts: Account[] = [];
 export const transactions: Transaction[] = [];
 export const telegramMessages: TelegramMessage[] = [];
 
-export const formatCurrency = (n: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
-
-export const formatDate = (iso: string) => {
-  const dt = new Date(iso);
-  return dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-};
-
-export const getCategory = (id: string) => categories.find(c => c.id === id);
-export const getAccount = (id: string) => accounts.find(a => a.id === id);
+// Re-export for backward compatibility
+export { formatCurrency } from "./format";

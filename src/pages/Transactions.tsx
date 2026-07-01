@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock } from "lucide-react";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/format";
+import { iso, startOfMonth, endOfMonth, addMonths, addMonthsKeepingDay, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
+import { getInvoiceMonth, getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
 import { logAudit } from "@/lib/audit-logger";
@@ -40,16 +42,9 @@ type TransactionRow = {
   installment_total: number | null;
 };
 
-type PeriodPreset = "7d" | "month" | "last_month" | "custom";
-
 const today = new Date().toISOString().slice(0, 10);
 const toNumber = (value: string) => Number(value.replace(".", "").replace(",", "."));
 const toInputAmount = (value: number) => String(value || 0).replace(".", ",");
-const iso = (date: Date) => date.toISOString().slice(0, 10);
-const startOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), 1);
-const endOfMonth = (date = new Date()) => new Date(date.getFullYear(), date.getMonth() + 1, 0);
-const addMonths = (date: Date, months: number) => new Date(date.getFullYear(), date.getMonth() + months, 1);
-const addMonthsKeepingDay = (date: Date, months: number) => new Date(date.getFullYear(), date.getMonth() + months, date.getDate(), 12, 0, 0);
 const openDatePicker = (event: { currentTarget: HTMLInputElement }) => {
   const input = event.currentTarget as HTMLInputElement & { showPicker?: () => void };
   input.showPicker?.();
@@ -59,37 +54,6 @@ const getTransactionDisplayDate = (transaction: TransactionRow) => {
   const installmentOffset = transaction.installment_total && transaction.installment_number ? Math.max(0, Number(transaction.installment_number) - 1) : 0;
   if (!installmentOffset) return baseDate;
   return iso(addMonthsKeepingDay(new Date(`${baseDate}T12:00:00`), installmentOffset));
-};
-
-const getPresetRange = (preset: PeriodPreset) => {
-  const now = new Date();
-  if (preset === "7d") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 6);
-    return { start: iso(start), end: iso(now) };
-  }
-  if (preset === "last_month") {
-    const base = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    return { start: iso(startOfMonth(base)), end: iso(endOfMonth(base)) };
-  }
-  return { start: iso(startOfMonth(now)), end: iso(endOfMonth(now)) };
-};
-
-const getInvoiceMonth = (purchaseDate: string, closingDay?: number | null, dueDay?: number | null, offset = 0) => {
-  const purchase = new Date(`${purchaseDate}T12:00:00`);
-  const closing = Number(closingDay || 0);
-  const due = Number(dueDay || 0);
-  const closingMonthOffset = closing > 0 && purchase.getDate() >= closing ? 1 : 0;
-  const dueMonthOffset = closing > 0 && due > 0 && due <= closing ? 1 : 0;
-  return iso(addMonths(new Date(purchase.getFullYear(), purchase.getMonth(), 1), closingMonthOffset + dueMonthOffset + offset));
-};
-
-const getDueDateFromInvoiceMonth = (invoiceMonth: string, dueDay?: number | null) => {
-  if (!dueDay) return invoiceMonth;
-  const base = new Date(`${invoiceMonth}T12:00:00`);
-  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
-  const day = Math.min(Number(dueDay), lastDay);
-  return iso(new Date(base.getFullYear(), base.getMonth(), day));
 };
 
 const fieldClass = "mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm";

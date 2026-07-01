@@ -15,7 +15,7 @@ const addDays = (isoDate, days) => {
 };
 const formatDate = (isoDate) => new Date(`${isoDate}T12:00:00`).toLocaleDateString("pt-BR");
 const formatMonth = (isoDate) => new Date(`${isoDate}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-const formatMoney = (value) => `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
+import { money as formatMoney } from "../lib/format.js";
 
 const sendTelegramMessage = async (chatId, text) => {
   if (!telegramBotToken) throw new Error("Missing TELEGRAM_BOT_TOKEN");
