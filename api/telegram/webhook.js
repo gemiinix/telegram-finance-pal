@@ -701,7 +701,9 @@ const createRows = async (userId, payload) => {
   const rows = Array.from({ length: n }, (_, i) => {
     const inv = payload.account_type === "credit" ? invoiceMonth(payload.purchase_date, payload.statement_closing_day, payload.payment_due_day, i) : monthStart(addMonths(new Date(`${payload.purchase_date}T12:00:00`), i));
     const due = payload.account_type === "credit" ? dueDate(inv, payload.payment_due_day) : null;
-    const txDate = due || installmentDate(payload.purchase_date, i);
+    // transaction_date = data da compra/parcela (aparece no mês certo)
+    // due_date = vencimento da fatura (pra controle de pagamento)
+    const txDate = installmentDate(payload.purchase_date, i);
     const isPaid = payload.paid === true || (payload.paid === undefined && payload.type === "income");
     return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: txDate, purchase_date: payload.purchase_date, due_date: due, paid: isPaid, paid_at: isPaid ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
   });
