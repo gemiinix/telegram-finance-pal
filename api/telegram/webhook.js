@@ -188,32 +188,49 @@ Regras:
       if (geminiRes.ok) {
         const data = await geminiRes.json();
         const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const blockReason = data.candidates?.[0]?.finishReason;
+
+        // Debug: mostra o que o Gemini retornou
+        if (chatId && text) {
+          const preview = text.slice(0, 300).replace(/[\n\r]/g, " ");
+          await send(chatId, `🔍 Gemini retornou (${text.length} chars, finish: ${blockReason}): ${preview}...`);
+        }
+        if (!text && chatId) {
+          await send(chatId, `⚠️ Gemini não retornou texto. finishReason: ${blockReason}. candidates: ${JSON.stringify(data.candidates?.[0]?.safetyRatings || data).slice(0, 300)}`);
+        }
+
         // Tenta parse direto (responseMimeType=json), fallback pra regex
+        let parsed = null;
         try {
-          const parsed = JSON.parse(text);
-          if (!parsed.error && parsed.transactions?.length) return parsed;
+          parsed = JSON.parse(text);
         } catch {
           const jsonMatch = text.match(/\{[\s\S]*\}/);
           if (jsonMatch) {
-            try {
-              const parsed = JSON.parse(jsonMatch[0]);
-              if (!parsed.error && parsed.transactions?.length) return parsed;
-            } catch (e2) {
-              console.error("Gemini JSON parse error:", e2.message, "text length:", text.length);
+            try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {
+              console.error("Gemini JSON parse error:", e2.message);
+              if (chatId) await send(chatId, `❌ Erro no parse do JSON do Gemini: ${e2.message}`);
             }
           }
         }
-        // Log se não retornou transações
-        const blockReason = data.candidates?.[0]?.finishReason;
-        const safetyRatings = data.candidates?.[0]?.safetyRatings;
+
+        if (parsed) {
+          if (parsed.error) {
+            if (chatId) await send(chatId, `⚠️ Gemini classificou como: ${parsed.error}`);
+          } else if (!parsed.transactions || parsed.transactions.length === 0) {
+            if (chatId) await send(chatId, `⚠️ Gemini retornou JSON mas sem transações. card_name: ${parsed.card_name || "?"}, total: ${parsed.total || "?"}`);
+          } else {
+            return parsed;
+          }
+        }
+
         if (blockReason && blockReason !== "STOP") {
-          console.error("Gemini blocked:", blockReason, safetyRatings);
-          if (chatId) await send(chatId, `⚠️ Gemini bloqueou a análise (${blockReason}). Tentando via Groq...`);
+          console.error("Gemini blocked:", blockReason);
+          if (chatId) await send(chatId, `⚠️ Gemini bloqueou (${blockReason}). Tentando via Groq...`);
         }
       } else {
         const errText = await geminiRes.text();
         console.error("Gemini invoice error:", geminiRes.status, errText.slice(0, 300));
-        if (chatId) await send(chatId, `⚠️ Gemini erro ${geminiRes.status}. Tentando via Groq...`);
+        if (chatId) await send(chatId, `⚠️ Gemini erro ${geminiRes.status}: ${errText.slice(0, 200)}`);
       }
     }
 
