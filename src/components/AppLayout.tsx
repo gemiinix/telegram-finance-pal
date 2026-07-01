@@ -115,7 +115,7 @@ const AppLayout = () => {
 
   return (
     <div className="min-h-screen soft-app-bg p-3 sm:p-4 lg:p-6">
-      <div className="mx-auto max-w-full flex gap-6">
+      <div className="mx-auto max-w-[1920px] flex gap-6">
         <TooltipProvider delayDuration={200}>
           <aside
             className={`hidden lg:flex shrink-0 transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-[80px]' : 'w-[250px]'}`}
@@ -142,8 +142,8 @@ const AppLayout = () => {
                           navClass(isActive) + (sidebarCollapsed ? ' justify-center px-0' : '')
                         }
                       >
-                        <item.icon className="w-4.5 h-4.5 shrink-0" />
-                        <span className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
+                        <item.icon className="w-[18px] h-[18px] shrink-0" />
+                        <span className={`transition-all duration-300 whitespace-nowrap ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
                           {item.label}
                         </span>
                       </NavLink>
@@ -167,7 +167,7 @@ const AppLayout = () => {
                             (sidebarCollapsed ? ' justify-center px-0' : '')
                           }
                         >
-                          <item.icon className="w-4.5 h-4.5 shrink-0" />
+                          <item.icon className="w-[18px] h-[18px] shrink-0" />
                           <span className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
                             {item.label}
                           </span>
