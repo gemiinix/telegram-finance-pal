@@ -705,9 +705,10 @@ const createRows = async (userId, payload) => {
     const isPaid = payload.paid === true || (payload.paid === undefined && payload.type === "income");
     return { user_id: userId, account_id: payload.account_id, category_id: category.id, type: payload.type || "expense", amount: n > 1 ? each : total, description: n > 1 ? `${payload.description} (${i + 1}/${n})` : payload.description, transaction_date: txDate, purchase_date: payload.purchase_date, due_date: due, paid: isPaid, paid_at: isPaid ? new Date().toISOString() : null, installment_group_id: group, installment_number: n > 1 ? i + 1 : null, installment_total: n > 1 ? n : null, invoice_month: payload.account_type === "credit" ? inv : null, source: payload.source || "telegram" };
   });
-  const r = await supabase.from("transactions").insert(rows);
+  const r = await supabase.from("transactions").insert(rows).select("id");
   if (r.error) throw r.error;
-  return { category, created: rows.length, each };
+  if (!r.data?.length) throw new Error(`Insert retornou 0 linhas (esperado ${rows.length})`);
+  return { category, created: r.data.length, each };
 };
 
 const buildPayloadFromText = async (userId, text) => {
@@ -1387,7 +1388,12 @@ export default async function handler(req, res) {
     else await handleMessage(message);
     return res.status(200).json({ ok: true });
   } catch (error) {
-    console.error(error);
+    console.error("Webhook error:", error);
+    // Tenta avisar o usuário sobre o erro
+    try {
+      const chatId = req.body?.message?.chat?.id;
+      if (chatId) await send(String(chatId), `❌ Ops, deu um erro interno: ${String(error?.message || error).slice(0, 150)}\n\nTenta de novo!`);
+    } catch {}
     return res.status(200).json({ ok: false, error: error?.message || "Unknown error" });
   }
 }
