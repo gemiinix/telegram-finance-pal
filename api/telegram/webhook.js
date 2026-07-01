@@ -167,7 +167,35 @@ Regras:
 
     // Gemini (suporta PDF nativo, múltiplas páginas)
     if (geminiKey) {
-      // Usar modelo gemini-2.0-flash com mais tokens de saída
+      if (chatId) await send(chatId, `🔍 Enviando para Gemini... (${fileSizeKB}KB, ${mimeType})`);
+
+      // Para PDFs grandes (>4MB), usa File API do Gemini
+      let fileUri = null;
+      if (isPdf && dl.buffer.byteLength > 4 * 1024 * 1024) {
+        try {
+          // 1. Upload via File API
+          const uploadRes = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${geminiKey}`, {
+            method: "POST",
+            headers: {
+              "Content-Type": mimeType,
+              "X-Goog-Upload-Protocol": "raw",
+            },
+            body: Buffer.from(dl.buffer),
+          });
+          if (uploadRes.ok) {
+            const uploadData = await uploadRes.json();
+            fileUri = uploadData.file?.uri;
+          }
+        } catch (e) {
+          console.error("Gemini File API upload error:", e);
+        }
+      }
+
+      // Monta request: File API ou inline_data
+      const filePart = fileUri
+        ? { file_data: { mime_type: mimeType, file_uri: fileUri } }
+        : { inline_data: { mime_type: mimeType, data: base64 } };
+
       const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -175,7 +203,7 @@ Regras:
           contents: [{
             parts: [
               { text: prompt },
-              { inline_data: { mime_type: mimeType, data: base64 } }
+              filePart
             ]
           }],
           generationConfig: {
