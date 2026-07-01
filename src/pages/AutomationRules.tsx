@@ -406,7 +406,7 @@ const AutomationRules = () => {
   const disabledRules = rules.filter((r) => !r.enabled);
 
   return (
-    <div className="space-y-6 max-w-7xl">
+    <div className="space-y-6 max-w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>

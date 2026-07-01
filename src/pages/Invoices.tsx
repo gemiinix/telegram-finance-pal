@@ -244,7 +244,7 @@ const Invoices = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-7xl">
+    <div className="space-y-5 max-w-full">
       <div><h2 className="font-display font-bold text-xl">Faturas de cartão</h2><p className="text-sm text-muted-foreground mt-1">Acompanhe compras, parcelas, vencimentos e status das faturas.</p></div>
       <Card className="p-4 shadow-soft border-border">
         <div className="flex items-center gap-2 mb-3"><CalendarDays className="w-4 h-4 text-primary" /><h3 className="font-display font-bold">Filtro de fatura</h3></div>

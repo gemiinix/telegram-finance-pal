@@ -174,7 +174,7 @@ const Categories = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-7xl">
+    <div className="space-y-5 max-w-full">
       <Card className="shadow-soft border-border overflow-hidden">
         <button
           type="button"
@@ -226,7 +226,7 @@ const Categories = () => {
       ) : categories.length === 0 ? (
         <Card className="p-8 shadow-soft border-border text-center text-sm text-muted-foreground">Nenhuma categoria cadastrada ainda.</Card>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
           {categories.map((category) => {
             const total = totalsByCategory.get(category.id) || 0;
             return (

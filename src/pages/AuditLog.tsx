@@ -283,7 +283,7 @@ const AuditLog = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 max-w-full">
       <div className="flex items-center gap-2 mb-1">
         <a href="/app/settings" className="text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="w-4 h-4" />

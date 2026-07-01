@@ -191,7 +191,7 @@ const TelegramAssistant = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-7xl">
+    <div className="space-y-5 max-w-full">
       <Card className="p-6 gradient-telegram text-telegram-foreground border-0 shadow-elevated overflow-hidden relative">
         <div className="absolute -right-8 -top-8 w-40 h-40 bg-white/10 rounded-full" />
         <div className="absolute -right-16 -bottom-16 w-56 h-56 bg-white/5 rounded-full" />

@@ -412,7 +412,7 @@ const Accounts = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-7xl">
+    <div className="space-y-5 max-w-full">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
         <p className="text-sm opacity-90">Saldo em contas</p>
         <p className="font-display text-4xl font-bold mt-1">{formatCurrency(total)}</p>

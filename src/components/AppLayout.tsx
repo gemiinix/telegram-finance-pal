@@ -103,7 +103,7 @@ const AppLayout = () => {
 
   return (
     <div className="min-h-screen soft-app-bg p-3 sm:p-4 lg:p-6">
-      <div className="mx-auto max-w-[1760px] flex gap-6">
+      <div className="mx-auto max-w-full flex gap-6">
         <aside className="hidden lg:flex w-[292px] shrink-0">
           <div className="floating-panel w-full min-h-[calc(100vh-48px)] px-5 py-6 flex flex-col">
             <div className="flex items-center gap-4 mb-8">

@@ -196,7 +196,7 @@ const Reports = () => {
   };
 
   return (
-    <div className="space-y-5 w-full max-w-7xl min-w-0 overflow-hidden">
+    <div className="space-y-5 w-full max-w-full min-w-0 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 min-w-0">
         <p className="text-muted-foreground text-sm break-words">Análise detalhada das suas finanças</p>
         <Button variant="outline" onClick={exportCsv} disabled={filteredTransactions.length === 0} className="w-full sm:w-auto shrink-0">

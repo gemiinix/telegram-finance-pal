@@ -135,7 +135,7 @@ const Dashboard = () => {
   const latestTransactions = useMemo(() => filtered.slice(0, 6), [filtered]);
 
   return (
-    <div className="space-y-6 max-w-7xl">
+    <div className="space-y-6 max-w-full">
       {!telegramConnected && (
         <Link to="/app/telegram" className="block">
           <div className="rounded-2xl gradient-telegram p-5 text-telegram-foreground flex items-center gap-4 shadow-card hover:shadow-elevated transition-all">
