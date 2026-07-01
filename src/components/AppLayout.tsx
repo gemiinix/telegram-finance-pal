@@ -142,7 +142,7 @@ const AppLayout = () => {
                           navClass(isActive) + (sidebarCollapsed ? ' justify-center px-0' : '')
                         }
                       >
-                        <item.icon className="w-[18px] h-[18px] shrink-0" />
+                        <item.icon className="w-5 h-5 shrink-0" />
                         <span className={`transition-all duration-300 whitespace-nowrap ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
                           {item.label}
                         </span>
@@ -167,7 +167,7 @@ const AppLayout = () => {
                             (sidebarCollapsed ? ' justify-center px-0' : '')
                           }
                         >
-                          <item.icon className="w-[18px] h-[18px] shrink-0" />
+                          <item.icon className="w-5 h-5 shrink-0" />
                           <span className={`transition-all duration-300 ${sidebarCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'}`}>
                             {item.label}
                           </span>
