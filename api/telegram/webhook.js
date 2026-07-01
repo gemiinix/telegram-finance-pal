@@ -39,7 +39,6 @@ const transcribeAudio = async (fileId, chatId) => {
     });
     const fileData = await fileRes.json();
     if (!fileData.ok || !fileData.result?.file_path) {
-      if (chatId) await send(chatId, `❌ Erro ao buscar arquivo: ${JSON.stringify(fileData).slice(0, 200)}`);
       return null;
     }
     const fileUrl = `https://api.telegram.org/file/bot${botToken}/${fileData.result.file_path}`;
@@ -47,7 +46,6 @@ const transcribeAudio = async (fileId, chatId) => {
     // 2. Baixa o arquivo
     const audioRes = await fetch(fileUrl);
     if (!audioRes.ok) {
-      if (chatId) await send(chatId, `❌ Erro ao baixar áudio: HTTP ${audioRes.status}`);
       return null;
     }
     const audioArrayBuf = await audioRes.arrayBuffer();
@@ -80,7 +78,7 @@ const transcribeAudio = async (fileId, chatId) => {
     if (!groqRes.ok) {
       const errText = await groqRes.text();
       console.error("Groq Whisper error:", groqRes.status, errText);
-      if (chatId) await send(chatId, `❌ Groq Whisper erro ${groqRes.status}: ${errText.slice(0, 300)}`);
+      if (chatId) await send(chatId, "😕 Não consegui transcrever o áudio. Tenta de novo ou digita.");
       return null;
     }
     const result = await groqRes.json();
@@ -92,7 +90,7 @@ const transcribeAudio = async (fileId, chatId) => {
     return transcript;
   } catch (err) {
     console.error("transcribeAudio error:", err);
-    if (chatId) await send(chatId, `❌ Erro: ${String(err?.message || err).slice(0, 200)}`);
+    if (chatId) await send(chatId, "😕 Erro ao processar áudio. Tenta de novo ou digita o que queria.");
     return null;
   }
 };
@@ -121,10 +119,7 @@ const extractInvoiceFromFile = async (fileId, isDocument, chatId) => {
   if (!apiKey || !botToken) return null;
   try {
     const dl = await downloadTelegramFile(fileId);
-    if (!dl) {
-      if (chatId) await send(chatId, "❌ Não consegui baixar o arquivo do Telegram.");
-      return null;
-    }
+    if (!dl) return null;
     const base64 = Buffer.from(dl.buffer).toString("base64");
     const fileSizeKB = Math.round(dl.buffer.byteLength / 1024);
 
@@ -167,8 +162,6 @@ Regras:
 
     // Gemini (suporta PDF nativo, múltiplas páginas)
     if (geminiKey) {
-      if (chatId) await send(chatId, `🔍 Enviando para Gemini... (${fileSizeKB}KB, ${mimeType})`);
-
       // Para PDFs grandes (>4MB), usa File API do Gemini
       let fileUri = null;
       if (isPdf && dl.buffer.byteLength > 4 * 1024 * 1024) {
@@ -218,15 +211,6 @@ Regras:
         const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
         const blockReason = data.candidates?.[0]?.finishReason;
 
-        // Debug: mostra o que o Gemini retornou
-        if (chatId && text) {
-          const preview = text.slice(0, 300).replace(/[\n\r]/g, " ");
-          await send(chatId, `🔍 Gemini retornou (${text.length} chars, finish: ${blockReason}): ${preview}...`);
-        }
-        if (!text && chatId) {
-          await send(chatId, `⚠️ Gemini não retornou texto. finishReason: ${blockReason}. candidates: ${JSON.stringify(data.candidates?.[0]?.safetyRatings || data).slice(0, 300)}`);
-        }
-
         // Tenta parse direto (responseMimeType=json), fallback pra regex
         let parsed = null;
         try {
@@ -236,19 +220,12 @@ Regras:
           if (jsonMatch) {
             try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {
               console.error("Gemini JSON parse error:", e2.message);
-              if (chatId) await send(chatId, `❌ Erro no parse do JSON do Gemini: ${e2.message}`);
             }
           }
         }
 
         if (parsed) {
-          if (parsed.error) {
-            if (chatId) await send(chatId, `⚠️ Gemini classificou como: ${parsed.error}`);
-          } else if (!parsed.transactions || parsed.transactions.length === 0) {
-            if (chatId) await send(chatId, `⚠️ Gemini retornou JSON mas sem transações. card_name: ${parsed.card_name || "?"}, total: ${parsed.total || "?"}`);
-          } else {
-            return parsed;
-          }
+          if (!parsed.error && parsed.transactions?.length) return parsed;
         }
 
         if (blockReason && blockReason !== "STOP") {
@@ -258,7 +235,11 @@ Regras:
       } else {
         const errText = await geminiRes.text();
         console.error("Gemini invoice error:", geminiRes.status, errText.slice(0, 300));
-        if (chatId) await send(chatId, `⚠️ Gemini erro ${geminiRes.status}: ${errText.slice(0, 200)}`);
+        if (geminiRes.status === 429) {
+          if (chatId) await send(chatId, "⚠️ Gemini: quota excedida. Aguarde 1 minuto e tente novamente, ou mande screenshots das páginas da fatura (com legenda \"fatura\") que uso o Groq.");
+        } else {
+          if (chatId) await send(chatId, `⚠️ Gemini erro ${geminiRes.status}: ${errText.slice(0, 200)}`);
+        }
       }
     }
 
@@ -298,11 +279,9 @@ Regras:
       }
     }
 
-    if (chatId) await send(chatId, `😕 Não consegui extrair transações. PDF: ${fileSizeKB}KB, formato: ${mimeType}`);
     return null;
   } catch (err) {
     console.error("extractInvoiceFromFile error:", err);
-    if (chatId) await send(chatId, `❌ Erro ao processar: ${String(err?.message || err).slice(0, 200)}`);
     return null;
   }
 };
