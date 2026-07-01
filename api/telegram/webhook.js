@@ -137,7 +137,12 @@ Retorne APENAS um JSON válido (sem markdown, sem texto extra):
   "card_name": "nome do cartão/banco (ex: Nubank, Inter, Santander)",
   "invoice_month": "MM/YYYY da fatura",
   "due_date": "DD/MM/YYYY vencimento" ou null,
+  "closing_date": "DD/MM/YYYY fechamento" ou null,
+  "closing_day": número (dia do fechamento, ex: 15) ou null,
+  "due_day": número (dia do vencimento, ex: 25) ou null,
   "total": número (valor total da fatura),
+  "minimum_payment": número (pagamento mínimo) ou null,
+  "best_purchase_date": "DD/MM/YYYY" ou null (melhor data de compra),
   "transactions": [
     {
       "date": "DD/MM/YYYY",
@@ -151,6 +156,7 @@ Retorne APENAS um JSON válido (sem markdown, sem texto extra):
 Regras:
 - Inclua TODAS as transações, mesmo as pequenas
 - Valores sempre positivos
+- closing_day e due_day devem ser apenas o número do dia (ex: 15, 25)
 - Ignore taxas de IOF, juros e encargos (a menos que sejam compras reais)
 - Se não for uma fatura de cartão, retorne: {"error": "not_invoice"}`;
 
@@ -745,6 +751,51 @@ const handleGuided = async (message, link, state) => {
   if (["cancelar", "cancela", "nao", "não"].includes(lower)) { await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei."); }
 
   // ─── Steps de fatura de cartão ───
+  // Step: auto-create card from invoice
+  if (state.step === "invoice_create_card") {
+    // User said "nao" → fall back to choosing existing account
+    if (["nao", "não", "n"].includes(lower)) {
+      const accounts = await getAccounts(link.user_id);
+      await saveState(link.user_id, telegramUserId, "invoice_account", payload);
+      return send(chatId, `💳 Em qual cartão/conta lançar?\n\n${accounts.map(a => `• ${a.name}`).join("\n")}`);
+    }
+    // User said "sim" → use detected closing/due days from invoice
+    let closingDay = payload.closing_day;
+    let paymentDueDay = payload.due_day;
+    if (["sim", "s", "ok"].includes(lower) && closingDay && paymentDueDay) {
+      // use detected values
+    } else {
+      // Parse "15 25" or "15" format
+      const nums = text.match(/(\d{1,2})/g);
+      if (!nums || nums.length === 0) {
+        await saveState(link.user_id, telegramUserId, "invoice_create_card", payload);
+        return send(chatId, `😅 Não entendi. Responda com os dias, ex: "15 25" (fechamento e vencimento), ou "nao" para escolher conta existente.`);
+      }
+      closingDay = Number(nums[0]);
+      paymentDueDay = nums.length >= 2 ? Number(nums[1]) : closingDay;
+    }
+    // Create the account
+    const cardName = payload.card_name || "Cartão";
+    const { data: newAccount, error: createErr } = await supabase.from("accounts").insert({
+      user_id: link.user_id,
+      name: cardName,
+      type: "credit",
+      statement_closing_day: closingDay,
+      payment_due_day: paymentDueDay,
+      initial_balance: 0,
+    }).select("id, name, type, statement_closing_day, payment_due_day").single();
+    if (createErr) throw createErr;
+    await send(chatId, `✅ Criei cartão ${cardName} (fecha dia ${closingDay}, vence dia ${paymentDueDay})`);
+    // Continue to invoice_confirm with the new account
+    payload.account_id = newAccount.id;
+    payload.account_name = newAccount.name;
+    payload.account_type = newAccount.type;
+    payload.statement_closing_day = newAccount.statement_closing_day;
+    payload.payment_due_day = newAccount.payment_due_day;
+    await saveState(link.user_id, telegramUserId, "invoice_confirm", payload);
+    const totalNew = (payload.transactions || []).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return send(chatId, `📄 Fatura ${payload.card_name || ""} | ${payload.transactions?.length || 0} transações (${money(totalNew)}) | Lançar?\n\nResponda "sim" para lançar tudo ou "cancelar" para descartar.`);
+  }
   if (state.step === "invoice_account") {
     const accounts = await getAccounts(link.user_id);
     const account = findAccount(text, accounts) || accounts.find(a => normalize(a.name).includes(lower));
@@ -763,8 +814,15 @@ const handleGuided = async (message, link, state) => {
   }
   if (state.step === "invoice_confirm" && ["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
     await clearState(telegramUserId);
-    const count = await createInvoiceRows(link.user_id, payload);
-    return send(chatId, `✅ Pronto! Lancei ${count} transações da fatura ${payload.card_name || ""} no cartão ${payload.account_name || ""}.\n\n📊 Todas como despesa pendente, categorizadas automaticamente pelas regras de automação. Confira no sistema!`);
+    const result = await createInvoiceRows(link.user_id, payload);
+    const baseTxCount = (payload.transactions || []).length;
+    const installmentExtra = result.totalRows - baseTxCount;
+    let confirmMsg = `✅ Pronto! Lancei ${result.totalRows} transações da fatura ${payload.card_name || ""} no cartão ${payload.account_name || ""}.`;
+    if (installmentExtra > 0) {
+      confirmMsg += `\n📦 (${baseTxCount} da fatura + ${installmentExtra} parcelas futuras)`;
+    }
+    confirmMsg += `\n\n📊 Todas como despesa pendente, categorizadas automaticamente pelas regras de automação. Confira no sistema!`;
+    return send(chatId, confirmMsg);
   }
   if (state.step === "invoice_confirm" && !["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
     await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei a fatura.");
@@ -888,6 +946,17 @@ const handleInvoice = async (chatId, userId, telegramUserId, fileId, isDocument)
   // Tenta encontrar a conta/cartão pela fatura
   let account = invoice.card_name ? findAccount(invoice.card_name, accounts) : null;
 
+  // Se a conta existe mas não tem closing/due day, atualiza com dados da fatura
+  if (account && invoice.closing_day && (!account.statement_closing_day || !account.payment_due_day)) {
+    await supabase.from("accounts").update({
+      statement_closing_day: invoice.closing_day,
+      payment_due_day: invoice.due_day || invoice.closing_day,
+    }).eq("id", account.id);
+    account.statement_closing_day = invoice.closing_day;
+    account.payment_due_day = invoice.due_day || invoice.closing_day;
+    await send(chatId, `📋 Atualizei o cartão ${account.name}: fecha dia ${invoice.closing_day}, vence dia ${invoice.due_day || invoice.closing_day}.`);
+  }
+
   // Parse invoice month
   let invoiceMonthStr = null;
   if (invoice.invoice_month) {
@@ -895,34 +964,52 @@ const handleInvoice = async (chatId, userId, telegramUserId, fileId, isDocument)
     if (mm) invoiceMonthStr = `${mm[2]}-${mm[1].padStart(2, "0")}-01`;
   }
 
-  // Busca transações existentes do usuário no mês da fatura pra detectar duplicatas
+  // Busca transações existentes do usuário pra detectar duplicatas
+  // Also look ahead for installment transactions that span future months
   let existingTxs = [];
   if (invoiceMonthStr && account) {
-    const monthEnd = new Date(new Date(`${invoiceMonthStr}T12:00:00`).getFullYear(), new Date(`${invoiceMonthStr}T12:00:00`).getMonth() + 1, 0);
+    const lookAheadEnd = iso(addMonths(new Date(`${invoiceMonthStr}T12:00:00`), 36));
     const { data } = await supabase.from("transactions")
-      .select("description, amount, transaction_date")
+      .select("description, amount, transaction_date, installment_number, installment_total, installment_group_id")
       .eq("user_id", userId)
       .eq("account_id", account.id)
       .gte("transaction_date", invoiceMonthStr)
-      .lte("transaction_date", iso(monthEnd));
+      .lte("transaction_date", lookAheadEnd);
     existingTxs = data || [];
   }
 
-  // Compara e filtra duplicatas
+  // Compara e filtra duplicatas (including installment-aware matching)
   const isDuplicate = (tx) => existingTxs.some(e => {
     const amtMatch = Math.abs(Number(e.amount) - tx.amount) < 0.02;
     const descMatch = normalize(e.description).includes(normalize(tx.description).slice(0, 10)) ||
                       normalize(tx.description).includes(normalize(e.description).slice(0, 10));
+    // Check installment match: if the invoice tx has installment info like "3/5"
+    // and an existing tx already has that installment_number/total, it's a dup
+    if (tx.installment && e.installment_number && e.installment_total) {
+      const instMatch = tx.installment.match(/(\d+)\s*\/\s*(\d+)/);
+      if (instMatch) {
+        const txInstNum = Number(instMatch[1]);
+        const txInstTotal = Number(instMatch[2]);
+        if (e.installment_number === txInstNum && e.installment_total === txInstTotal && amtMatch) {
+          const baseDesc = normalize(tx.description).replace(/\s*\d+\/\d+\s*/g, "").trim();
+          const existDesc = normalize(e.description).replace(/\s*\(\d+\/\d+\)\s*/g, "").trim();
+          if (existDesc.includes(baseDesc.slice(0, 8)) || baseDesc.includes(existDesc.slice(0, 8))) return true;
+        }
+      }
+    }
     return amtMatch && descMatch;
   });
 
   const newTxs = invoice.transactions.filter(tx => !isDuplicate(tx));
   const dupCount = invoice.transactions.length - newTxs.length;
 
-  // Monta resumo
+  // Monta resumo com metadados completos
   const totalNew = newTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   let summary = `📄 Fatura ${invoice.card_name || "Cartão"}${invoice.invoice_month ? " — " + invoice.invoice_month : ""}\n`;
-  summary += `💰 Total da fatura: ${money(invoice.total || totalNew)}\n`;
+  summary += `💰 Total: ${money(invoice.total || totalNew)}\n`;
+  if (invoice.due_date) summary += `📅 Vencimento: ${invoice.due_date}\n`;
+  if (invoice.closing_date) summary += `📅 Fechamento: ${invoice.closing_date}\n`;
+  if (invoice.minimum_payment) summary += `💳 Pagamento mínimo: ${money(invoice.minimum_payment)}\n`;
   summary += `📊 ${invoice.transactions.length} transações encontradas\n`;
   if (dupCount > 0) summary += `♻️ ${dupCount} já existem no sistema (ignoradas)\n`;
   summary += `✨ ${newTxs.length} novas para lançar\n\n`;
@@ -948,18 +1035,31 @@ const handleInvoice = async (chatId, userId, telegramUserId, fileId, isDocument)
     payment_due_day: account?.payment_due_day,
     invoice_month: invoiceMonthStr,
     card_name: invoice.card_name,
+    closing_day: invoice.closing_day,
+    due_day: invoice.due_day,
   });
 
   if (!account) {
-    summary += `\n⚠️ Não encontrei o cartão "${invoice.card_name || ""}" nas suas contas. `;
-    summary += `Vou perguntar qual conta usar.\n`;
+    summary += `\n💳 Não encontrei o cartão "${invoice.card_name || ""}" nas suas contas.\n`;
     await send(chatId, summary);
-    await saveState(userId, telegramUserId, "invoice_account", {
+    // Offer to create the card automatically
+    await saveState(userId, telegramUserId, "invoice_create_card", {
       transactions: newTxs,
       invoice_month: invoiceMonthStr,
       card_name: invoice.card_name,
+      closing_day: invoice.closing_day,
+      due_day: invoice.due_day,
     });
-    return send(chatId, `💳 Em qual cartão/conta lançar?\n\n${accounts.map(a => `• ${a.name}`).join("\n")}`);
+    let createMsg = `💳 Não encontrei o cartão "${invoice.card_name || ""}" nas suas contas.\n\n`;
+    createMsg += `Quer que eu crie? Me diz:\n`;
+    createMsg += `• Dia de fechamento da fatura (ex: 15)\n`;
+    createMsg += `• Dia de vencimento (ex: 25)\n\n`;
+    if (invoice.closing_day && invoice.due_day) {
+      createMsg += `💡 Detectei na fatura: fecha dia ${invoice.closing_day}, vence dia ${invoice.due_day}. Responda "sim" para usar esses dados.\n\n`;
+    }
+    createMsg += `Ou responda o número do dia de fechamento e vencimento separados por espaço (ex: "15 25")\n`;
+    createMsg += `Ou responda "nao" para escolher uma conta existente.`;
+    return send(chatId, createMsg);
   }
 
   summary += `\n💳 Cartão: ${account.name}`;
@@ -1000,13 +1100,54 @@ const createInvoiceRows = async (userId, payload) => {
     }
     if (!categoryId) continue;
 
+    // Clean description for base (remove existing installment suffix if any)
+    const baseDesc = (tx.description || "Compra cartão").replace(/\s*\(\d+\/\d+\)\s*$/, "").trim();
+
+    // For installment transactions: create all remaining installments
+    if (tx.installment) {
+      const match = tx.installment.match(/(\d+)\s*\/\s*(\d+)/);
+      if (match) {
+        const currentNum = Number(match[1]);
+        const totalNum = Number(match[2]);
+        const groupId = crypto.randomUUID();
+        const baseInvoiceMonth = new Date(`${payload.invoice_month}T12:00:00`);
+
+        // Create from current installment to total
+        for (let i = currentNum; i <= totalNum; i++) {
+          const monthOffset = i - currentNum;
+          const instInvMonth = monthStart(addMonths(baseInvoiceMonth, monthOffset));
+          const instDueDate = payload.payment_due_day
+            ? dueDate(instInvMonth, payload.payment_due_day)
+            : instInvMonth;
+
+          rows.push({
+            user_id: userId,
+            account_id: payload.account_id,
+            category_id: categoryId,
+            type: "expense",
+            amount: Number(tx.amount) || 0,
+            description: `${baseDesc} (${i}/${totalNum})`,
+            transaction_date: instDueDate || instInvMonth,
+            purchase_date: txDate,
+            paid: false,
+            invoice_month: instInvMonth,
+            installment_group_id: groupId,
+            installment_number: i,
+            installment_total: totalNum,
+            source: "telegram_invoice",
+          });
+        }
+        continue; // skip the normal single-row push
+      }
+    }
+
     rows.push({
       user_id: userId,
       account_id: payload.account_id,
       category_id: categoryId,
       type: "expense",
       amount: Number(tx.amount) || 0,
-      description: tx.description || "Compra cartão",
+      description: baseDesc,
       transaction_date: txDate,
       purchase_date: txDate,
       paid: false,
@@ -1024,7 +1165,7 @@ const createInvoiceRows = async (userId, payload) => {
     if (r.error) throw r.error;
   }
 
-  return rows.length;
+  return { totalRows: rows.length };
 };
 
 // ─── Handler de foto (cupom fiscal ou fatura) ───
