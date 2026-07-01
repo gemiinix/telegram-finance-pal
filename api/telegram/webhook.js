@@ -97,6 +97,131 @@ const transcribeAudio = async (fileId, chatId) => {
   }
 };
 
+// ─── AI: Download de arquivo do Telegram (retorna {buffer, filePath, ext}) ───
+const downloadTelegramFile = async (fileId) => {
+  const fileRes = await fetch(`https://api.telegram.org/bot${botToken}/getFile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file_id: fileId }),
+  });
+  const fileData = await fileRes.json();
+  if (!fileData.ok || !fileData.result?.file_path) return null;
+  const filePath = fileData.result.file_path;
+  const fileUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;
+  const dlRes = await fetch(fileUrl);
+  if (!dlRes.ok) return null;
+  const buffer = await dlRes.arrayBuffer();
+  const ext = filePath.split(".").pop()?.toLowerCase() || "";
+  return { buffer, filePath, ext };
+};
+
+// ─── AI: Extração de fatura de cartão de crédito (múltiplas transações) ───
+const extractInvoiceFromFile = async (fileId, isDocument) => {
+  const apiKey = geminiKey || groqKey;
+  if (!apiKey || !botToken) return null;
+  try {
+    const dl = await downloadTelegramFile(fileId);
+    if (!dl) return null;
+    const base64 = Buffer.from(dl.buffer).toString("base64");
+
+    // Determina mime type
+    const imgExts = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+    const isPdf = dl.ext === "pdf";
+    const mimeType = isPdf ? "application/pdf" : (imgExts[dl.ext] || "image/jpeg");
+
+    const prompt = `Analise este documento de fatura de cartão de crédito.
+Extraia TODAS as transações/compras listadas.
+
+Retorne APENAS um JSON válido (sem markdown, sem texto extra):
+{
+  "card_name": "nome do cartão/banco (ex: Nubank, Inter, Santander)",
+  "invoice_month": "MM/YYYY da fatura",
+  "due_date": "DD/MM/YYYY vencimento" ou null,
+  "total": número (valor total da fatura),
+  "transactions": [
+    {
+      "date": "DD/MM/YYYY",
+      "description": "descrição da compra",
+      "amount": número (valor positivo em reais),
+      "installment": "2/5" ou null (se for parcelado)
+    }
+  ]
+}
+
+Regras:
+- Inclua TODAS as transações, mesmo as pequenas
+- Valores sempre positivos
+- Ignore taxas de IOF, juros e encargos (a menos que sejam compras reais)
+- Se não for uma fatura de cartão, retorne: {"error": "not_invoice"}`;
+
+    // Gemini (suporta PDF nativo)
+    if (geminiKey) {
+      const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64 } }
+            ]
+          }]
+        }),
+      });
+      if (geminiRes.ok) {
+        const data = await geminiRes.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (!parsed.error && parsed.transactions?.length) return parsed;
+        }
+      }
+    }
+
+    // Fallback: Groq Llama Vision (só imagens, não PDF)
+    if (groqKey && !isPdf) {
+      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "llama-3.2-90b-vision-preview",
+          messages: [{
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } }
+            ]
+          }],
+          temperature: 0.1,
+          max_tokens: 4000,
+        }),
+      });
+      if (groqRes.ok) {
+        const data = await groqRes.json();
+        const text = data.choices?.[0]?.message?.content || "";
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (!parsed.error && parsed.transactions?.length) return parsed;
+        }
+      }
+    }
+
+    return null;
+  } catch (err) {
+    console.error("extractInvoiceFromFile error:", err);
+    return null;
+  }
+};
+
+// ─── AI: Detecta se imagem/documento é fatura (múltiplas transações) ou cupom (única) ───
+const looksLikeInvoice = (caption) => {
+  if (!caption) return false;
+  const t = normalize(caption);
+  return /\b(fatura|invoice|extrato|cart(ao|ão)\s*(de\s*)?cred|cartao|demonstrativo)\b/.test(t);
+};
+
 // ─── AI: Extração de dados de imagem (cupom fiscal) via Gemini ───
 const extractFromImage = async (fileId) => {
   const apiKey = geminiKey || groqKey;
@@ -611,13 +736,39 @@ const handleStart = async (message) => {
   const up = await supabase.from("telegram_links").update({ telegram_user_id: telegramUserId, telegram_username: message.from.username || null, telegram_first_name: message.from.first_name || null, is_active: true, linked_at: new Date().toISOString() }).eq("id", r.data.id);
   if (up.error) throw up.error;
   await clearState(telegramUserId);
-  await send(chatId, "✅ Prontinho! Telegram conectado.\n\nPode mandar:\n💸 gastei 45 no Santander\n🧾 comprei 1200 no Santander em 6x no dia 24/02/26\n🎤 Áudio falando o que gastou\n📸 Foto do cupom fiscal ou nota\n\nSe faltar descrição ou categoria, eu pergunto antes de salvar 😊\n\n🧠 Quanto mais você usa, mais esperto eu fico!");
+  await send(chatId, "✅ Prontinho! Telegram conectado.\n\nPode mandar:\n💸 gastei 45 no Santander\n🧾 comprei 1200 no Santander em 6x no dia 24/02/26\n🎤 Áudio falando o que gastou\n📸 Foto do cupom fiscal ou nota\n📄 PDF da fatura do cartão (importa tudo de uma vez!)\n\nSe faltar descrição ou categoria, eu pergunto antes de salvar 😊\n\n🧠 Quanto mais você usa, mais esperto eu fico!");
 };
 
 const handleGuided = async (message, link, state) => {
   const chatId = String(message.chat.id), telegramUserId = String(message.from.id), text = message.text || "", lower = normalize(text);
   let payload = { ...(state.payload || {}) };
-  if (["cancelar", "cancela", "nao", "não"].includes(lower)) { await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei esse lançamento."); }
+  if (["cancelar", "cancela", "nao", "não"].includes(lower)) { await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei."); }
+
+  // ─── Steps de fatura de cartão ───
+  if (state.step === "invoice_account") {
+    const accounts = await getAccounts(link.user_id);
+    const account = findAccount(text, accounts) || accounts.find(a => normalize(a.name).includes(lower));
+    if (!account) {
+      await saveState(link.user_id, telegramUserId, "invoice_account", payload);
+      return send(chatId, `😅 Não encontrei essa conta. Escolha uma:\n\n${accounts.map(a => `• ${a.name}`).join("\n")}`);
+    }
+    payload.account_id = account.id;
+    payload.account_name = account.name;
+    payload.account_type = account.type;
+    payload.statement_closing_day = account.statement_closing_day;
+    payload.payment_due_day = account.payment_due_day;
+    await saveState(link.user_id, telegramUserId, "invoice_confirm", payload);
+    const totalNew = (payload.transactions || []).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return send(chatId, `💳 Cartão: ${account.name}\n✨ ${payload.transactions?.length || 0} transações (${money(totalNew)})\n\nResponda \"sim\" para lançar tudo ou \"cancelar\" para descartar.`);
+  }
+  if (state.step === "invoice_confirm" && ["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
+    await clearState(telegramUserId);
+    const count = await createInvoiceRows(link.user_id, payload);
+    return send(chatId, `✅ Pronto! Lancei ${count} transações da fatura ${payload.card_name || ""} no cartão ${payload.account_name || ""}.\n\n📊 Todas como despesa pendente, categorizadas automaticamente pelas regras de automação. Confira no sistema!`);
+  }
+  if (state.step === "invoice_confirm" && !["sim", "s", "ok", "confirmar", "confirma"].includes(lower)) {
+    await clearState(telegramUserId); return send(chatId, "🗑️ Combinado, descartei a fatura.");
+  }
   if (state.step === "confirm" && !["sim", "s", "ok", "confirmar", "confirma"].includes(lower) && looksLikeNewTransaction(text)) { await clearState(telegramUserId); payload = await buildPayloadFromText(link.user_id, text); return nextQuestion(chatId, link.user_id, telegramUserId, payload); }
   if (state.step === "amount") payload.amount = parseAmount(text);
   if (state.step === "description") payload.description = cleanDescription(text) || String(text || "").trim();
@@ -722,7 +873,161 @@ const handleVoice = async (message) => {
   await send(chatId, msg);
 };
 
-// ─── Handler de foto (cupom fiscal) ───
+// ─── Handler de fatura (múltiplas transações) ───
+const handleInvoice = async (chatId, userId, telegramUserId, fileId, isDocument) => {
+  await send(chatId, "📄 Analisando fatura... isso pode levar alguns segundos.");
+  const invoice = await extractInvoiceFromFile(fileId, isDocument);
+
+  if (!invoice || !invoice.transactions?.length) {
+    return send(chatId, "😕 Não consegui identificar como fatura de cartão. Se for um cupom fiscal simples, manda como foto sem legenda.");
+  }
+
+  const accounts = await getAccounts(userId);
+  const categories = await getCategories(userId, "expense");
+
+  // Tenta encontrar a conta/cartão pela fatura
+  let account = invoice.card_name ? findAccount(invoice.card_name, accounts) : null;
+
+  // Parse invoice month
+  let invoiceMonthStr = null;
+  if (invoice.invoice_month) {
+    const mm = invoice.invoice_month.match(/(\d{1,2})\/(\d{4})/);
+    if (mm) invoiceMonthStr = `${mm[2]}-${mm[1].padStart(2, "0")}-01`;
+  }
+
+  // Busca transações existentes do usuário no mês da fatura pra detectar duplicatas
+  let existingTxs = [];
+  if (invoiceMonthStr && account) {
+    const monthEnd = new Date(new Date(`${invoiceMonthStr}T12:00:00`).getFullYear(), new Date(`${invoiceMonthStr}T12:00:00`).getMonth() + 1, 0);
+    const { data } = await supabase.from("transactions")
+      .select("description, amount, transaction_date")
+      .eq("user_id", userId)
+      .eq("account_id", account.id)
+      .gte("transaction_date", invoiceMonthStr)
+      .lte("transaction_date", iso(monthEnd));
+    existingTxs = data || [];
+  }
+
+  // Compara e filtra duplicatas
+  const isDuplicate = (tx) => existingTxs.some(e => {
+    const amtMatch = Math.abs(Number(e.amount) - tx.amount) < 0.02;
+    const descMatch = normalize(e.description).includes(normalize(tx.description).slice(0, 10)) ||
+                      normalize(tx.description).includes(normalize(e.description).slice(0, 10));
+    return amtMatch && descMatch;
+  });
+
+  const newTxs = invoice.transactions.filter(tx => !isDuplicate(tx));
+  const dupCount = invoice.transactions.length - newTxs.length;
+
+  // Monta resumo
+  const totalNew = newTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  let summary = `📄 Fatura ${invoice.card_name || "Cartão"}${invoice.invoice_month ? " — " + invoice.invoice_month : ""}\n`;
+  summary += `💰 Total da fatura: ${money(invoice.total || totalNew)}\n`;
+  summary += `📊 ${invoice.transactions.length} transações encontradas\n`;
+  if (dupCount > 0) summary += `♻️ ${dupCount} já existem no sistema (ignoradas)\n`;
+  summary += `✨ ${newTxs.length} novas para lançar\n\n`;
+
+  if (newTxs.length === 0) {
+    return send(chatId, summary + "✅ Todas as transações dessa fatura já estão no sistema!");
+  }
+
+  // Mostra as primeiras 10
+  const preview = newTxs.slice(0, 10).map((t, i) =>
+    `${i + 1}. ${t.date || ""} — ${t.description} — ${money(t.amount)}${t.installment ? " (" + t.installment + ")" : ""}`
+  ).join("\n");
+  if (newTxs.length > 10) summary += preview + `\n... e mais ${newTxs.length - 10} transações\n`;
+  else summary += preview + "\n";
+
+  // Salva no state pra confirmação
+  await saveState(userId, telegramUserId, "invoice_confirm", {
+    transactions: newTxs,
+    account_id: account?.id,
+    account_name: account?.name,
+    account_type: account?.type,
+    statement_closing_day: account?.statement_closing_day,
+    payment_due_day: account?.payment_due_day,
+    invoice_month: invoiceMonthStr,
+    card_name: invoice.card_name,
+  });
+
+  if (!account) {
+    summary += `\n⚠️ Não encontrei o cartão "${invoice.card_name || ""}" nas suas contas. `;
+    summary += `Vou perguntar qual conta usar.\n`;
+    await send(chatId, summary);
+    await saveState(userId, telegramUserId, "invoice_account", {
+      transactions: newTxs,
+      invoice_month: invoiceMonthStr,
+      card_name: invoice.card_name,
+    });
+    return send(chatId, `💳 Em qual cartão/conta lançar?\n\n${accounts.map(a => `• ${a.name}`).join("\n")}`);
+  }
+
+  summary += `\n💳 Cartão: ${account.name}`;
+  summary += `\n\nResponda "sim" para lançar tudo ou "cancelar" para descartar.`;
+  return send(chatId, summary);
+};
+
+// ─── Criar transações em lote da fatura ───
+const createInvoiceRows = async (userId, payload) => {
+  const txs = payload.transactions || [];
+  if (!txs.length || !payload.account_id) throw new Error("Dados incompletos.");
+
+  const categories = await getCategories(userId, "expense");
+  const rows = [];
+
+  for (const tx of txs) {
+    // Parse date
+    let txDate = nowBr();
+    if (tx.date) {
+      const dm = tx.date.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+      if (dm) {
+        let y = Number(dm[3]); if (y < 100) y += 2000;
+        const d = new Date(y, Number(dm[2]) - 1, Number(dm[1]), 12, 0, 0);
+        if (!Number.isNaN(d.getTime())) txDate = iso(d);
+      }
+    }
+
+    // Auto-categorizar
+    let categoryId = null;
+    const autoResult = await applyAutomationRules(userId, tx.description || "");
+    if (autoResult.category_id) {
+      categoryId = autoResult.category_id;
+    } else {
+      // Fallback: tenta achar uma categoria genérica
+      const general = categories.find(c => normalize(c.name).includes("outros") || normalize(c.name).includes("geral"));
+      if (general) categoryId = general.id;
+      else if (categories.length > 0) categoryId = categories[0].id;
+    }
+    if (!categoryId) continue;
+
+    rows.push({
+      user_id: userId,
+      account_id: payload.account_id,
+      category_id: categoryId,
+      type: "expense",
+      amount: Number(tx.amount) || 0,
+      description: tx.description || "Compra cartão",
+      transaction_date: txDate,
+      purchase_date: txDate,
+      paid: false,
+      invoice_month: payload.invoice_month,
+      source: "telegram_invoice",
+    });
+  }
+
+  if (rows.length === 0) throw new Error("Nenhuma transação pra inserir.");
+
+  // Insere em lotes de 50
+  for (let i = 0; i < rows.length; i += 50) {
+    const batch = rows.slice(i, i + 50);
+    const r = await supabase.from("transactions").insert(batch);
+    if (r.error) throw r.error;
+  }
+
+  return rows.length;
+};
+
+// ─── Handler de foto (cupom fiscal ou fatura) ───
 const handlePhoto = async (message) => {
   const chatId = String(message.chat.id);
   const telegramUserId = String(message.from.id);
@@ -733,8 +1038,14 @@ const handlePhoto = async (message) => {
   if (link.error) throw link.error;
   if (!link.data) return send(chatId, "🔐 Ainda não conectei seu Telegram. Gere um código na tela Assistente Telegram e envie /start CODIGO.");
 
-  // Pega a foto de maior resolução (última do array)
   const photo = photos[photos.length - 1];
+
+  // Se a legenda mencionar fatura/cartão, trata como fatura
+  if (looksLikeInvoice(message.caption)) {
+    return handleInvoice(chatId, link.data.user_id, telegramUserId, photo.file_id, false);
+  }
+
+  // Senão trata como cupom fiscal (única transação)
   await send(chatId, "📸 Analisando a imagem...");
   const extracted = await extractFromImage(photo.file_id);
 
@@ -745,7 +1056,6 @@ const handlePhoto = async (message) => {
   const type = extracted.type || "expense";
   const categories = await getCategories(link.data.user_id, type);
 
-  // Tenta resolver categoria
   let catName = null;
   let catAuto = false;
   if (extracted.description) {
@@ -756,7 +1066,6 @@ const handlePhoto = async (message) => {
     }
   }
 
-  // Parse date from extracted
   let purchaseDate = nowBr();
   if (extracted.date) {
     const dm = extracted.date.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
@@ -785,6 +1094,61 @@ const handlePhoto = async (message) => {
   return nextQuestion(chatId, link.data.user_id, telegramUserId, payload);
 };
 
+// ─── Handler de documento (PDF de fatura) ───
+const handleDocument = async (message) => {
+  const chatId = String(message.chat.id);
+  const telegramUserId = String(message.from.id);
+  const doc = message.document;
+  if (!doc) return;
+
+  const link = await supabase.from("telegram_links").select("user_id, is_active").eq("telegram_user_id", telegramUserId).eq("is_active", true).maybeSingle();
+  if (link.error) throw link.error;
+  if (!link.data) return send(chatId, "🔐 Ainda não conectei seu Telegram. Gere um código na tela Assistente Telegram e envie /start CODIGO.");
+
+  const ext = (doc.file_name || "").split(".").pop()?.toLowerCase();
+  const isImage = ["jpg", "jpeg", "png", "webp"].includes(ext);
+  const isPdf = ext === "pdf";
+
+  if (!isPdf && !isImage) {
+    return send(chatId, "📎 Envie um PDF da fatura ou uma foto do cupom/nota fiscal. Outros formatos não são suportados por enquanto.");
+  }
+
+  // PDFs e imagens com legenda de fatura → trata como fatura
+  if (isPdf || looksLikeInvoice(message.caption) || looksLikeInvoice(doc.file_name)) {
+    return handleInvoice(chatId, link.data.user_id, telegramUserId, doc.file_id, true);
+  }
+
+  // Imagem sem mencionar fatura → trata como cupom
+  await send(chatId, "📸 Analisando a imagem...");
+  const extracted = await extractFromImage(doc.file_id);
+  if (!extracted) return send(chatId, "😕 Não consegui extrair dados.");
+
+  const accounts = await getAccounts(link.data.user_id);
+  let catName = null, catAuto = false;
+  if (extracted.description) {
+    const autoResult = await applyAutomationRules(link.data.user_id, extracted.description);
+    if (autoResult.category_id) {
+      const { data: autoCat } = await supabase.from("categories").select("id, name").eq("id", autoResult.category_id).single();
+      if (autoCat) { catName = autoCat.name; catAuto = true; }
+    }
+  }
+  let purchaseDate = nowBr();
+  if (extracted.date) {
+    const dm = extracted.date.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (dm) {
+      let y = Number(dm[3]); if (y < 100) y += 2000;
+      const d = new Date(y, Number(dm[2]) - 1, Number(dm[1]), 12, 0, 0);
+      if (!Number.isNaN(d.getTime())) purchaseDate = iso(d);
+    }
+  }
+  await send(chatId, `📋 Encontrei: ${money(extracted.amount || 0)} — ${extracted.description || "?"} — ${new Date(`${purchaseDate}T12:00:00`).toLocaleDateString("pt-BR")}\n\nVou lançar pra você!`);
+  return nextQuestion(chatId, link.data.user_id, telegramUserId, {
+    raw_text: extracted.description || "Compra", type: extracted.type || "expense",
+    amount: Number(extracted.amount) || 0, category_name: catName, category_auto: catAuto,
+    description: extracted.description || "", installments: 1, purchase_date: purchaseDate, source: "telegram_photo",
+  });
+};
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
   if (!supabase) return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
@@ -799,9 +1163,15 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
 
-    // Foto (cupom fiscal, nota, comprovante)
+    // Foto (cupom fiscal, nota, comprovante, fatura)
     if (message.photo && message.photo.length > 0) {
       await handlePhoto(message);
+      return res.status(200).json({ ok: true });
+    }
+
+    // Documento (PDF de fatura, imagem como arquivo)
+    if (message.document) {
+      await handleDocument(message);
       return res.status(200).json({ ok: true });
     }
 
