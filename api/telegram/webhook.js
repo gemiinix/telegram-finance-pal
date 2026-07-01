@@ -116,23 +116,27 @@ const downloadTelegramFile = async (fileId) => {
 };
 
 // ─── AI: Extração de fatura de cartão de crédito (múltiplas transações) ───
-const extractInvoiceFromFile = async (fileId, isDocument) => {
+const extractInvoiceFromFile = async (fileId, isDocument, chatId) => {
   const apiKey = geminiKey || groqKey;
   if (!apiKey || !botToken) return null;
   try {
     const dl = await downloadTelegramFile(fileId);
-    if (!dl) return null;
+    if (!dl) {
+      if (chatId) await send(chatId, "❌ Não consegui baixar o arquivo do Telegram.");
+      return null;
+    }
     const base64 = Buffer.from(dl.buffer).toString("base64");
+    const fileSizeKB = Math.round(dl.buffer.byteLength / 1024);
 
     // Determina mime type
     const imgExts = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
     const isPdf = dl.ext === "pdf";
     const mimeType = isPdf ? "application/pdf" : (imgExts[dl.ext] || "image/jpeg");
 
-    const prompt = `Analise este documento de fatura de cartão de crédito.
-Extraia TODAS as transações/compras listadas.
+    const prompt = `Analise este documento de fatura de cartão de crédito. Ele pode ter múltiplas páginas.
+Extraia TODAS as transações/compras listadas em TODAS as páginas.
 
-Retorne APENAS um JSON válido (sem markdown, sem texto extra):
+Retorne APENAS um JSON válido (sem markdown, sem código, sem texto extra):
 {
   "card_name": "nome do cartão/banco (ex: Nubank, Inter, Santander)",
   "invoice_month": "MM/YYYY da fatura",
@@ -142,26 +146,28 @@ Retorne APENAS um JSON válido (sem markdown, sem texto extra):
   "due_day": número (dia do vencimento, ex: 25) ou null,
   "total": número (valor total da fatura),
   "minimum_payment": número (pagamento mínimo) ou null,
-  "best_purchase_date": "DD/MM/YYYY" ou null (melhor data de compra),
+  "best_purchase_date": "DD/MM/YYYY" ou null,
   "transactions": [
     {
       "date": "DD/MM/YYYY",
       "description": "descrição da compra",
       "amount": número (valor positivo em reais),
-      "installment": "2/5" ou null (se for parcelado)
+      "installment": "2/5" ou null
     }
   ]
 }
 
 Regras:
-- Inclua TODAS as transações, mesmo as pequenas
+- Inclua TODAS as transações de TODAS as páginas, mesmo as pequenas
 - Valores sempre positivos
-- closing_day e due_day devem ser apenas o número do dia (ex: 15, 25)
-- Ignore taxas de IOF, juros e encargos (a menos que sejam compras reais)
-- Se não for uma fatura de cartão, retorne: {"error": "not_invoice"}`;
+- closing_day e due_day devem ser apenas o número do dia
+- Ignore IOF, juros, encargos, multas (só compras reais)
+- Se não for fatura de cartão, retorne: {"error": "not_invoice"}
+- IMPORTANTE: Retorne APENAS o JSON, sem markdown \`\`\` ou texto antes/depois`;
 
-    // Gemini (suporta PDF nativo)
+    // Gemini (suporta PDF nativo, múltiplas páginas)
     if (geminiKey) {
+      // Usar modelo gemini-2.0-flash com mais tokens de saída
       const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -171,17 +177,43 @@ Regras:
               { text: prompt },
               { inline_data: { mime_type: mimeType, data: base64 } }
             ]
-          }]
+          }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 8192,
+            responseMimeType: "application/json",
+          },
         }),
       });
       if (geminiRes.ok) {
         const data = await geminiRes.json();
         const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
+        // Tenta parse direto (responseMimeType=json), fallback pra regex
+        try {
+          const parsed = JSON.parse(text);
           if (!parsed.error && parsed.transactions?.length) return parsed;
+        } catch {
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            try {
+              const parsed = JSON.parse(jsonMatch[0]);
+              if (!parsed.error && parsed.transactions?.length) return parsed;
+            } catch (e2) {
+              console.error("Gemini JSON parse error:", e2.message, "text length:", text.length);
+            }
+          }
         }
+        // Log se não retornou transações
+        const blockReason = data.candidates?.[0]?.finishReason;
+        const safetyRatings = data.candidates?.[0]?.safetyRatings;
+        if (blockReason && blockReason !== "STOP") {
+          console.error("Gemini blocked:", blockReason, safetyRatings);
+          if (chatId) await send(chatId, `⚠️ Gemini bloqueou a análise (${blockReason}). Tentando via Groq...`);
+        }
+      } else {
+        const errText = await geminiRes.text();
+        console.error("Gemini invoice error:", geminiRes.status, errText.slice(0, 300));
+        if (chatId) await send(chatId, `⚠️ Gemini erro ${geminiRes.status}. Tentando via Groq...`);
       }
     }
 
@@ -206,17 +238,26 @@ Regras:
       if (groqRes.ok) {
         const data = await groqRes.json();
         const text = data.choices?.[0]?.message?.content || "";
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
+        try {
+          const parsed = JSON.parse(text);
           if (!parsed.error && parsed.transactions?.length) return parsed;
+        } catch {
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            try {
+              const parsed = JSON.parse(jsonMatch[0]);
+              if (!parsed.error && parsed.transactions?.length) return parsed;
+            } catch {}
+          }
         }
       }
     }
 
+    if (chatId) await send(chatId, `😕 Não consegui extrair transações. PDF: ${fileSizeKB}KB, formato: ${mimeType}`);
     return null;
   } catch (err) {
     console.error("extractInvoiceFromFile error:", err);
+    if (chatId) await send(chatId, `❌ Erro ao processar: ${String(err?.message || err).slice(0, 200)}`);
     return null;
   }
 };
@@ -934,10 +975,10 @@ const handleVoice = async (message) => {
 // ─── Handler de fatura (múltiplas transações) ───
 const handleInvoice = async (chatId, userId, telegramUserId, fileId, isDocument) => {
   await send(chatId, "📄 Analisando fatura... isso pode levar alguns segundos.");
-  const invoice = await extractInvoiceFromFile(fileId, isDocument);
+  const invoice = await extractInvoiceFromFile(fileId, isDocument, chatId);
 
   if (!invoice || !invoice.transactions?.length) {
-    return send(chatId, "😕 Não consegui identificar como fatura de cartão. Se for um cupom fiscal simples, manda como foto sem legenda.");
+    return send(chatId, "😕 Não consegui identificar transações nesse documento. Dicas:\n\n• Mande o PDF original da fatura (não screenshot)\n• Se for muito grande, tente mandar como arquivo (não comprimir)\n• PDFs com senha não funcionam\n\nOu mande uma foto/screenshot de cada página com a legenda \"fatura\".");
   }
 
   const accounts = await getAccounts(userId);
