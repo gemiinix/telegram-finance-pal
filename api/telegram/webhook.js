@@ -54,9 +54,13 @@ const transcribeAudio = async (fileId, chatId) => {
     const audioUint8 = new Uint8Array(audioArrayBuf);
 
     // 3. Determina extensão e mime type
+    // Groq aceita: flac mp3 mp4 mpeg mpga m4a ogg opus wav webm
+    // Telegram manda .oga → precisa mapear pra .ogg
     const filePath = fileData.result.file_path;
-    const ext = filePath.split(".").pop()?.toLowerCase() || "ogg";
-    const mimeMap = { ogg: "audio/ogg", oga: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", webm: "audio/webm" };
+    const rawExt = filePath.split(".").pop()?.toLowerCase() || "ogg";
+    const extMap = { oga: "ogg", opus: "ogg" };
+    const ext = extMap[rawExt] || rawExt;
+    const mimeMap = { ogg: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", wav: "audio/wav", webm: "audio/webm", flac: "audio/flac", mpeg: "audio/mpeg", mpga: "audio/mpeg" };
     const mimeType = mimeMap[ext] || "audio/ogg";
 
     // 4. Usa File + FormData nativos do Node 20+ / Vercel
