@@ -25,21 +25,6 @@ const send = async (chatId, text) => {
 };
 
 // ─── AI: Transcrição de áudio via Groq Whisper ───
-const buildMultipart = (fields, fileFieldName, fileBuffer, fileName, fileMimeType) => {
-  const boundary = "----FormBoundary" + Math.random().toString(36).slice(2);
-  const parts = [];
-  for (const [key, value] of Object.entries(fields)) {
-    parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}`);
-  }
-  const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="${fileFieldName}"; filename="${fileName}"\r\nContent-Type: ${fileMimeType}\r\n\r\n`;
-  const fileFooter = `\r\n--${boundary}--\r\n`;
-  const headerBuf = Buffer.from(fileHeader, "utf-8");
-  const fieldsBuf = Buffer.from(parts.join("\r\n") + "\r\n", "utf-8");
-  const footerBuf = Buffer.from(fileFooter, "utf-8");
-  const body = Buffer.concat([fieldsBuf, headerBuf, Buffer.from(fileBuffer), footerBuf]);
-  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
-};
-
 const transcribeAudio = async (fileId, chatId) => {
   if (!groqKey || !botToken) {
     if (chatId) await send(chatId, "⚠️ GROQ_API_KEY não configurada. Configure no Vercel.");
@@ -54,7 +39,7 @@ const transcribeAudio = async (fileId, chatId) => {
     });
     const fileData = await fileRes.json();
     if (!fileData.ok || !fileData.result?.file_path) {
-      if (chatId) await send(chatId, `❌ Erro ao buscar arquivo no Telegram: ${JSON.stringify(fileData).slice(0, 200)}`);
+      if (chatId) await send(chatId, `❌ Erro ao buscar arquivo: ${JSON.stringify(fileData).slice(0, 200)}`);
       return null;
     }
     const fileUrl = `https://api.telegram.org/file/bot${botToken}/${fileData.result.file_path}`;
@@ -65,7 +50,8 @@ const transcribeAudio = async (fileId, chatId) => {
       if (chatId) await send(chatId, `❌ Erro ao baixar áudio: HTTP ${audioRes.status}`);
       return null;
     }
-    const audioBuffer = await audioRes.arrayBuffer();
+    const audioArrayBuf = await audioRes.arrayBuffer();
+    const audioUint8 = new Uint8Array(audioArrayBuf);
 
     // 3. Determina extensão e mime type
     const filePath = fileData.result.file_path;
@@ -73,20 +59,19 @@ const transcribeAudio = async (fileId, chatId) => {
     const mimeMap = { ogg: "audio/ogg", oga: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", webm: "audio/webm" };
     const mimeType = mimeMap[ext] || "audio/ogg";
 
-    // 4. Monta multipart manualmente (compatível com Vercel serverless)
-    const { body, contentType } = buildMultipart(
-      { model: "whisper-large-v3", language: "pt", response_format: "text" },
-      "file", audioBuffer, `audio.${ext}`, mimeType
-    );
+    // 4. Usa File + FormData nativos do Node 20+ / Vercel
+    const file = new File([audioUint8], `audio.${ext}`, { type: mimeType });
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("model", "whisper-large-v3");
+    formData.append("language", "pt");
+    formData.append("response_format", "json");
 
     // 5. Envia pra Groq Whisper
     const groqRes = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST",
-      headers: {
-        "Authorization": `Bearer ${groqKey}`,
-        "Content-Type": contentType,
-      },
-      body,
+      headers: { "Authorization": `Bearer ${groqKey}` },
+      body: formData,
     });
     if (!groqRes.ok) {
       const errText = await groqRes.text();
@@ -94,15 +79,16 @@ const transcribeAudio = async (fileId, chatId) => {
       if (chatId) await send(chatId, `❌ Groq Whisper erro ${groqRes.status}: ${errText.slice(0, 300)}`);
       return null;
     }
-    const transcript = await groqRes.text();
-    if (!transcript?.trim()) {
-      if (chatId) await send(chatId, "😕 O áudio foi transcrito mas veio vazio. Tenta falar mais alto ou mais perto do microfone.");
+    const result = await groqRes.json();
+    const transcript = result?.text?.trim();
+    if (!transcript) {
+      if (chatId) await send(chatId, "😕 O áudio foi processado mas não entendi nada. Tenta falar mais perto do microfone.");
       return null;
     }
-    return transcript.trim();
+    return transcript;
   } catch (err) {
     console.error("transcribeAudio error:", err);
-    if (chatId) await send(chatId, `❌ Erro inesperado: ${String(err?.message || err).slice(0, 200)}`);
+    if (chatId) await send(chatId, `❌ Erro: ${String(err?.message || err).slice(0, 200)}`);
     return null;
   }
 };
