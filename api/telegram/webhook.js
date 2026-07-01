@@ -189,7 +189,67 @@ const createRows = async (userId, payload) => {
   return { category, created: rows.length, each };
 };
 
-const recalc = async () => undefined;
+const recalc = async (userId) => {
+  if (!userId || !supabase) return;
+  // Busca todas as contas do usuário
+  const { data: userAccounts, error: accError } = await supabase
+    .from("accounts")
+    .select("id, type, initial_balance")
+    .eq("user_id", userId);
+  if (accError || !userAccounts) return;
+
+  for (const account of userAccounts) {
+    if (account.type === "credit") {
+      // Crédito: saldo = -1 * despesas não pagas
+      const { data: unpaid } = await supabase
+        .from("transactions")
+        .select("amount")
+        .eq("account_id", account.id)
+        .eq("type", "expense")
+        .eq("paid", false);
+      const total = (unpaid || []).reduce((s, t) => s + Number(t.amount || 0), 0);
+      await supabase
+        .from("accounts")
+        .update({ current_balance: -1 * total })
+        .eq("id", account.id);
+    } else {
+      // Conta normal: initial_balance + receitas pagas - despesas pagas
+      const { data: paidIncome } = await supabase
+        .from("transactions")
+        .select("amount")
+        .eq("account_id", account.id)
+        .eq("type", "income")
+        .eq("paid", true);
+      const { data: paidExpense } = await supabase
+        .from("transactions")
+        .select("amount")
+        .eq("account_id", account.id)
+        .eq("type", "expense")
+        .eq("paid", true);
+      const { data: paidTransferOut } = await supabase
+        .from("transactions")
+        .select("amount")
+        .eq("account_id", account.id)
+        .eq("type", "transfer")
+        .eq("paid", true);
+      const { data: paidTransferIn } = await supabase
+        .from("transactions")
+        .select("amount")
+        .eq("transfer_account_id", account.id)
+        .eq("type", "transfer")
+        .eq("paid", true);
+      const incomeSum = (paidIncome || []).reduce((s, t) => s + Number(t.amount || 0), 0);
+      const expenseSum = (paidExpense || []).reduce((s, t) => s + Number(t.amount || 0), 0);
+      const transferOutSum = (paidTransferOut || []).reduce((s, t) => s + Number(t.amount || 0), 0);
+      const transferInSum = (paidTransferIn || []).reduce((s, t) => s + Number(t.amount || 0), 0);
+      const balance = Number(account.initial_balance || 0) + incomeSum - expenseSum - transferOutSum + transferInSum;
+      await supabase
+        .from("accounts")
+        .update({ current_balance: balance })
+        .eq("id", account.id);
+    }
+  }
+};
 
 const buildPayloadFromText = async (userId, text) => {
   const accounts = await getAccounts(userId);

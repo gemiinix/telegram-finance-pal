@@ -111,17 +111,10 @@ const Dashboard = () => {
   const pendingExpense = filtered.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const result = income - paidExpense;
 
-  const initialBalanceSum = accounts.reduce((sum, account) => sum + Number(account.initial_balance || 0), 0);
-  // Encontra o primeiro mês onde houve receita (início real do controle)
-  const allIncomes = transactions.filter((t) => t.type === "income" && t.paid === true);
-  const firstIncomeDate = allIncomes.length > 0
-    ? allIncomes.reduce((min, t) => t.transaction_date < min ? t.transaction_date : min, allIncomes[0].transaction_date)
-    : startDate;
-  // Carry-over só considera transações a partir do primeiro mês com receita
-  const beforePeriod = transactions.filter((t) => t.transaction_date < startDate && t.transaction_date >= firstIncomeDate && t.paid === true);
-  const incomeBefore = beforePeriod.filter((t) => t.type === "income").reduce((sum, t) => sum + Number(t.amount), 0);
-  const expenseBefore = beforePeriod.filter((t) => t.type === "expense").reduce((sum, t) => sum + Number(t.amount), 0);
-  const carryOver = initialBalanceSum + incomeBefore - expenseBefore;
+  // Carry-over derivado do saldo real das contas (mantido atualizado pelo trigger)
+  // carryOver = saldo atual - efeito líquido do período selecionado
+  // Assim o saldo final sempre bate com o saldo real quando o período é "até hoje"
+  const carryOver = totalBalance - income + paidExpense;
   const totalAvailable = carryOver + income;
   const periodFinalBalance = totalAvailable - paidExpense;
 

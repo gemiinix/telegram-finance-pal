@@ -219,17 +219,7 @@ const Invoices = () => {
         });
       }
 
-      // 4. Decrement current_balance of paying account
-      const selectedAccount = payableAccounts.find((a) => a.id === paymentAccountId);
-      if (selectedAccount) {
-        const newBalance = (selectedAccount.current_balance ?? 0) - amount;
-        const { error: balanceError } = await supabase
-          .from("accounts")
-          .update({ current_balance: newBalance })
-          .eq("id", paymentAccountId)
-          .eq("user_id", userId);
-        if (balanceError) throw balanceError;
-      }
+      // 4. Saldo atualizado automaticamente pelo trigger do banco de dados
 
       toast.success("Fatura paga com sucesso!");
       setPaymentModalOpen(false);
@@ -273,24 +263,7 @@ const Invoices = () => {
 
       if (paymentTxns && paymentTxns.length > 0) {
         const paymentTxn = paymentTxns[0];
-        // Restore account balance
-        if (paymentTxn.account_id) {
-          const { data: accData } = await supabase
-            .from("accounts")
-            .select("current_balance")
-            .eq("id", paymentTxn.account_id)
-            .eq("user_id", userId)
-            .single();
-          if (accData) {
-            const restoredBalance = (accData.current_balance ?? 0) + Number(paymentTxn.amount);
-            await supabase
-              .from("accounts")
-              .update({ current_balance: restoredBalance })
-              .eq("id", paymentTxn.account_id)
-              .eq("user_id", userId);
-          }
-        }
-        // Delete the payment transaction
+        // Exclui a transação de pagamento — o trigger do banco recalcula o saldo automaticamente
         await supabase
           .from("transactions")
           .delete()
