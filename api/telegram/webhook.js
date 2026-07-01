@@ -40,8 +40,11 @@ const buildMultipart = (fields, fileFieldName, fileBuffer, fileName, fileMimeTyp
   return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 };
 
-const transcribeAudio = async (fileId) => {
-  if (!groqKey || !botToken) return null;
+const transcribeAudio = async (fileId, chatId) => {
+  if (!groqKey || !botToken) {
+    if (chatId) await send(chatId, "⚠️ GROQ_API_KEY não configurada. Configure no Vercel.");
+    return null;
+  }
   try {
     // 1. Pega URL do arquivo no Telegram
     const fileRes = await fetch(`https://api.telegram.org/bot${botToken}/getFile`, {
@@ -50,12 +53,18 @@ const transcribeAudio = async (fileId) => {
       body: JSON.stringify({ file_id: fileId }),
     });
     const fileData = await fileRes.json();
-    if (!fileData.ok || !fileData.result?.file_path) return null;
+    if (!fileData.ok || !fileData.result?.file_path) {
+      if (chatId) await send(chatId, `❌ Erro ao buscar arquivo no Telegram: ${JSON.stringify(fileData).slice(0, 200)}`);
+      return null;
+    }
     const fileUrl = `https://api.telegram.org/file/bot${botToken}/${fileData.result.file_path}`;
 
     // 2. Baixa o arquivo
     const audioRes = await fetch(fileUrl);
-    if (!audioRes.ok) return null;
+    if (!audioRes.ok) {
+      if (chatId) await send(chatId, `❌ Erro ao baixar áudio: HTTP ${audioRes.status}`);
+      return null;
+    }
     const audioBuffer = await audioRes.arrayBuffer();
 
     // 3. Determina extensão e mime type
@@ -80,13 +89,20 @@ const transcribeAudio = async (fileId) => {
       body,
     });
     if (!groqRes.ok) {
-      console.error("Groq Whisper error:", groqRes.status, await groqRes.text());
+      const errText = await groqRes.text();
+      console.error("Groq Whisper error:", groqRes.status, errText);
+      if (chatId) await send(chatId, `❌ Groq Whisper erro ${groqRes.status}: ${errText.slice(0, 300)}`);
       return null;
     }
     const transcript = await groqRes.text();
-    return transcript?.trim() || null;
+    if (!transcript?.trim()) {
+      if (chatId) await send(chatId, "😕 O áudio foi transcrito mas veio vazio. Tenta falar mais alto ou mais perto do microfone.");
+      return null;
+    }
+    return transcript.trim();
   } catch (err) {
     console.error("transcribeAudio error:", err);
+    if (chatId) await send(chatId, `❌ Erro inesperado: ${String(err?.message || err).slice(0, 200)}`);
     return null;
   }
 };
@@ -691,8 +707,8 @@ const handleVoice = async (message) => {
   if (voice.duration && voice.duration < 1) return send(chatId, "⚠️ Áudio muito curto! Manda um áudio de pelo menos 2 segundos.");
 
   await send(chatId, "🎤 Transcrevendo seu áudio...");
-  const transcript = await transcribeAudio(voice.file_id);
-  if (!transcript) return send(chatId, "😕 Não consegui entender o áudio. Dicas:\n\n• Fale perto do microfone\n• Mande áudio de pelo menos 2 segundos\n• Evite muito barulho de fundo\n\nOu pode digitar o que queria!");
+  const transcript = await transcribeAudio(voice.file_id, chatId);
+  if (!transcript) return; // error message already sent inside transcribeAudio
 
   await send(chatId, `📝 Entendi: "${transcript}"`);
 
