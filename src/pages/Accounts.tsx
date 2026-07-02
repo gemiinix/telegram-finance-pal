@@ -127,16 +127,32 @@ const calculatePRICE = (principal: number, monthlyRate: number, installments: nu
 
 const getLoanInstallmentValue = (account: AccountRow, installmentNumber: number): number | null => {
   if (!account.loan_total_amount || !account.loan_installments || installmentNumber < 1 || installmentNumber > account.loan_installments) return null;
+  
   // Se tem valores customizados, usa o valor da SEGUNDA parcela como padrão para todas
   if (account.loan_installment_values && account.loan_installment_values.length >= 2) {
     return Number(account.loan_installment_values[1]);
   }
-  // Senão, calcula PRICE usando a taxa mensal
+  
+  // Se não tem valores customizados, calcula pelo PRICE
   if (account.loan_interest_rate) {
-    const monthlyRate = account.loan_interest_rate / 100;
+    let monthlyRate = account.loan_interest_rate / 100;
+    
+    // Se a taxa parece ser anual (> 10%), converte para mensal
+    if (monthlyRate > 0.10) {
+      monthlyRate = Math.pow(1 + monthlyRate, 1/12) - 1;
+    }
+    
     const values = calculatePRICE(account.loan_total_amount, monthlyRate, account.loan_installments);
-    return values[installmentNumber - 1] || null;
+    const nominal = values[installmentNumber - 1] || null;
+    
+    // Se o cálculo der um valor absurdo (maior que o valor total), usa divisão simples
+    if (nominal && nominal > account.loan_total_amount) {
+      return Number((account.loan_total_amount / account.loan_installments).toFixed(2));
+    }
+    
+    return nominal;
   }
+  
   // Se não tem taxa, divide igual
   return Number((account.loan_total_amount / account.loan_installments).toFixed(2));
 };
