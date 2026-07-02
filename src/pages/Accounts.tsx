@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History, HandCoins, CheckCircle } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History, HandCoins } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -13,8 +13,10 @@ import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
 import ReconcileDialog from "@/components/ReconcileDialog";
 import ReconciliationHistory from "@/components/ReconciliationHistory";
+import { Loan, LoanPayment, getLoans, getLoanPayments, createLoan, updateLoan, deleteLoan } from "@/lib/loans";
+import LoanCard from "@/components/LoanCard";
 
-type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash" | "loan";
+type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
 
 type AccountRow = {
   id: string;
@@ -26,23 +28,15 @@ type AccountRow = {
   icon: string | null;
   statement_closing_day: number | null;
   payment_due_day: number | null;
-  loan_total_amount: number | null;
-  loan_interest_rate: number | null;
-  loan_installments: number | null;
-  loan_start_date: string | null;
-  loan_end_date: string | null;
-  loan_paid_installments: number | null;
-  loan_installment_values: number[] | null;
 };
 
-const iconMap = {
+const iconMap: Record<string, any> = {
   bank: Landmark,
   wallet: Wallet,
   credit: CreditCard,
   pix: Banknote,
   investment: TrendingUp,
   cash: Banknote,
-  loan: HandCoins,
 };
 
 const accountTypes = [
@@ -52,7 +46,6 @@ const accountTypes = [
   { value: "pix", label: "Pix" },
   { value: "investment", label: "Investimentos" },
   { value: "cash", label: "Dinheiro" },
-  { value: "loan", label: "Empréstimo" },
 ] as const;
 
 const defaultColorByType: Record<AccountType, string> = {
@@ -62,7 +55,6 @@ const defaultColorByType: Record<AccountType, string> = {
   pix: "#06b6d4",
   investment: "#0ea5e9",
   cash: "#64748b",
-  loan: "#f59e0b",
 };
 
 const getStorageLogoUrl = (bank: BankLogo | null) => {
@@ -101,62 +93,6 @@ const parseOptionalDay = (value: string, field: string) => {
   return parsed;
 };
 
-// Cálculo de parcelas pelo sistema PRICE (parcelas iguais)
-// PMT = PV * (i * (1+i)^n) / ((1+i)^n - 1)
-const calculatePRICE = (principal: number, monthlyRate: number, installments: number): number[] => {
-  if (monthlyRate <= 0) {
-    const equal = principal / installments;
-    return Array.from({ length: installments }, () => equal);
-  }
-  const pmt = principal * (monthlyRate * Math.pow(1 + monthlyRate, installments)) / (Math.pow(1 + monthlyRate, installments) - 1);
-  const values: number[] = [];
-  let balance = principal;
-  for (let i = 0; i < installments; i++) {
-    const interest = balance * monthlyRate;
-    const amortization = pmt - interest;
-    values.push(Number(pmt.toFixed(2)));
-    balance = Math.max(0, balance - amortization);
-  }
-  // Ajustar última parcela para zerar o saldo
-  const total = values.reduce((s, v) => s + v, 0);
-  if (Math.abs(total - principal) > 0.01) {
-    values[values.length - 1] = Number((values[values.length - 1] + (principal - total)).toFixed(2));
-  }
-  return values;
-};
-
-const getLoanInstallmentValue = (account: AccountRow, installmentNumber: number): number | null => {
-  if (!account.loan_total_amount || !account.loan_installments || installmentNumber < 1 || installmentNumber > account.loan_installments) return null;
-  
-  // Se tem valores customizados, usa o valor da SEGUNDA parcela como padrão para todas
-  if (account.loan_installment_values && account.loan_installment_values.length >= 2) {
-    return Number(account.loan_installment_values[1]);
-  }
-  
-  // Se não tem valores customizados, calcula pelo PRICE
-  if (account.loan_interest_rate) {
-    let monthlyRate = account.loan_interest_rate / 100;
-    
-    // Se a taxa parece ser anual (> 10%), converte para mensal
-    if (monthlyRate > 0.10) {
-      monthlyRate = Math.pow(1 + monthlyRate, 1/12) - 1;
-    }
-    
-    const values = calculatePRICE(account.loan_total_amount, monthlyRate, account.loan_installments);
-    const nominal = values[installmentNumber - 1] || null;
-    
-    // Se o cálculo der um valor absurdo (maior que o valor total), usa divisão simples
-    if (nominal && nominal > account.loan_total_amount) {
-      return Number((account.loan_total_amount / account.loan_installments).toFixed(2));
-    }
-    
-    return nominal;
-  }
-  
-  // Se não tem taxa, divide igual
-  return Number((account.loan_total_amount / account.loan_installments).toFixed(2));
-};
-
 const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl: string; color: string }) => {
   const detected = detectBankLogo(account.name);
   const [failed, setFailed] = useState(false);
@@ -192,7 +128,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
 const RECONCILABLE_TYPES: AccountType[] = ["bank", "wallet", "pix", "investment", "cash"];
 
-const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory, onPayLoan }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void; onReconcile: (account: AccountRow) => void; onHistory: (account: AccountRow) => void; onPayLoan?: (account: AccountRow) => void }) => {
+const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void; onReconcile: (account: AccountRow) => void; onHistory: (account: AccountRow) => void }) => {
   const detected = detectBankLogo(account.name);
   const logoUrl = getStorageLogoUrl(detected);
   const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
@@ -209,11 +145,6 @@ const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory, onPayL
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
-          {account.type === 'loan' && onPayLoan && (
-            <button type="button" onClick={() => onPayLoan(account)} className="p-1.5 rounded-md hover:bg-success-soft" title="Pagar parcela">
-              <CheckCircle className="w-3.5 h-3.5 text-success" />
-            </button>
-          )}
           {RECONCILABLE_TYPES.includes(account.type) && (
             <>
               <button type="button" onClick={() => onReconcile(account)} className="p-1.5 rounded-md hover:bg-secondary" title="Conciliar saldo">
@@ -243,17 +174,6 @@ const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory, onPayL
               {account.payment_due_day && <span className="rounded-full bg-secondary px-2 py-0.5">Vence dia {account.payment_due_day}</span>}
             </div>
           )}
-          {account.type === "loan" && (
-            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
-              {account.loan_total_amount && <span className="rounded-full bg-secondary px-2 py-0.5">Total: {formatCurrency(Number(account.loan_total_amount))}</span>}
-              {account.loan_installments && (
-                <span className="rounded-full bg-secondary px-2 py-0.5">
-                  {account.loan_paid_installments || 0}/{account.loan_installments} parcelas
-                </span>
-              )}
-              {account.loan_interest_rate && <span className="rounded-full bg-secondary px-2 py-0.5">{account.loan_interest_rate}% a.a.</span>}
-            </div>
-          )}
         </div>
         <div className="w-12 h-1 rounded-full" style={{ backgroundColor: rgba(color, 0.16) }}>
           <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: color }} />
@@ -275,31 +195,46 @@ const Accounts = () => {
   const [currentBalance, setCurrentBalance] = useState("");
   const [statementClosingDay, setStatementClosingDay] = useState("");
   const [paymentDueDay, setPaymentDueDay] = useState("");
-  const [loanTotalAmount, setLoanTotalAmount] = useState("");
-  const [loanInterestRate, setLoanInterestRate] = useState("");
-  const [loanInstallments, setLoanInstallments] = useState("");
-  const [loanStartDate, setLoanStartDate] = useState("");
-  const [loanEndDate, setLoanEndDate] = useState("");
-  const [loanInstallmentValues, setLoanInstallmentValues] = useState("");
   const [message, setMessage] = useState("");
   const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
   const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
   const [deleteAccountState, setDeleteAccount] = useState<AccountRow | null>(null);
-  const [payLoanAccount, setPayLoanAccount] = useState<AccountRow | null>(null);
-  const [payLoanAmount, setPayLoanAmount] = useState("");
-  const [payLoanDate, setPayLoanDate] = useState(new Date().toISOString().slice(0, 10));
-  const [payLoanDescription, setPayLoanDescription] = useState("");
-  const [payLoanSaving, setPayLoanSaving] = useState(false);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [loanPayments, setLoanPayments] = useState<Record<string, LoanPayment[]>>({});
+  const [showLoanForm, setShowLoanForm] = useState(false);
+  const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
+  const [loanName, setLoanName] = useState("");
+  const [loanCreditor, setLoanCreditor] = useState("");
+  const [loanTotalAmountInput, setLoanTotalAmountInput] = useState("");
+  const [loanInterestRateInput, setLoanInterestRateInput] = useState("");
+  const [loanInstallmentsInput, setLoanInstallmentsInput] = useState("");
+  const [loanStartDateInput, setLoanStartDateInput] = useState("");
+  const [loanEndDateInput, setLoanEndDateInput] = useState("");
+  const [loanInstallmentValuesInput, setLoanInstallmentValuesInput] = useState("");
+  const [savingLoan, setSavingLoan] = useState(false);
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
-  const nonCreditAccounts = accounts.filter(a => a.type !== 'credit' && a.type !== 'loan');
+  const nonCreditAccounts = accounts.filter(a => a.type !== 'credit');
   const creditAccounts = accounts.filter(a => a.type === 'credit');
-  const loanAccounts = accounts.filter(a => a.type === 'loan');
   const total = nonCreditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const totalCreditDebt = creditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
-  const totalLoanDebt = loanAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const totalLoanDebt = loans.reduce((sum, loan) => sum + loan.current_balance, 0);
   const shouldShowForm = showForm || (!loading && accounts.length === 0) || Boolean(editingId);
+
+  const loadLoans = async () => {
+    try {
+      const loanList = await getLoans();
+      setLoans(loanList);
+      const payments: Record<string, LoanPayment[]> = {};
+      for (const loan of loanList) {
+        payments[loan.id] = await getLoanPayments(loan.id);
+      }
+      setLoanPayments(payments);
+    } catch (error: any) {
+      console.error("Erro ao carregar empréstimos:", error);
+    }
+  };
 
   const loadAccounts = async () => {
     setLoading(true);
@@ -310,11 +245,14 @@ const Accounts = () => {
       if (userError) throw userError;
       if (!userData.user) throw new Error("Usuário não autenticado.");
 
-      const { data, error } = await supabase
-        .from("accounts")
-        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day, loan_total_amount, loan_interest_rate, loan_installments, loan_start_date, loan_end_date, loan_paid_installments, loan_installment_values")
-        .eq("user_id", userData.user.id)
-        .order("created_at", { ascending: true });
+      const [{ data, error }] = await Promise.all([
+        supabase
+          .from("accounts")
+          .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day")
+          .eq("user_id", userData.user.id)
+          .order("created_at", { ascending: true }),
+        loadLoans(),
+      ]);
 
       if (error) throw error;
       setAccounts((data || []) as AccountRow[]);
@@ -338,15 +276,22 @@ const Accounts = () => {
     setCurrentBalance("");
     setStatementClosingDay("");
     setPaymentDueDay("");
-    setLoanTotalAmount("");
-    setLoanInterestRate("");
-    setLoanInstallments("");
-    setLoanStartDate("");
-    setLoanEndDate("");
-    setLoanInstallmentValues("");
     setEditingId(null);
     setShowForm(false);
     setMessage("");
+  };
+
+  const resetLoanForm = () => {
+    setLoanName("");
+    setLoanCreditor("");
+    setLoanTotalAmountInput("");
+    setLoanInterestRateInput("");
+    setLoanInstallmentsInput("");
+    setLoanStartDateInput("");
+    setLoanEndDateInput("");
+    setLoanInstallmentValuesInput("");
+    setEditingLoanId(null);
+    setShowLoanForm(false);
   };
 
   const startCreate = () => {
@@ -362,14 +307,22 @@ const Accounts = () => {
     setCurrentBalance(String(account.current_balance ?? 0).replace(".", ","));
     setStatementClosingDay(account.statement_closing_day ? String(account.statement_closing_day) : "");
     setPaymentDueDay(account.payment_due_day ? String(account.payment_due_day) : "");
-    setLoanTotalAmount(account.loan_total_amount ? String(account.loan_total_amount).replace(".", ",") : "");
-    setLoanInterestRate(account.loan_interest_rate ? String(account.loan_interest_rate).replace(".", ",") : "");
-    setLoanInstallments(account.loan_installments ? String(account.loan_installments) : "");
-    setLoanStartDate(account.loan_start_date || "");
-    setLoanEndDate(account.loan_end_date || "");
-    setLoanInstallmentValues(account.loan_installment_values?.map(v => String(v).replace(".", ",")).join("\n") || "");
     setShowForm(true);
     setMessage("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const startEditLoan = (loan: Loan) => {
+    setEditingLoanId(loan.id);
+    setLoanName(loan.name);
+    setLoanCreditor(loan.creditor || "");
+    setLoanTotalAmountInput(String(loan.total_amount).replace(".", ","));
+    setLoanInterestRateInput(String(loan.interest_rate).replace(".", ","));
+    setLoanInstallmentsInput(String(loan.installments));
+    setLoanStartDateInput(loan.start_date || "");
+    setLoanEndDateInput(loan.end_date || "");
+    setLoanInstallmentValuesInput(loan.installment_values?.map(v => String(v).replace(".", ",")).join("\n") || "");
+    setShowLoanForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -401,14 +354,6 @@ const Accounts = () => {
 
       const parsedClosingDay = type === "credit" ? parseOptionalDay(statementClosingDay, "O dia de fechamento") : null;
       const parsedDueDay = type === "credit" ? parseOptionalDay(paymentDueDay, "O dia de vencimento") : null;
-      const parsedLoanTotal = type === "loan" ? Number(loanTotalAmount.replace(",", ".") || 0) : null;
-      const parsedLoanRate = type === "loan" ? Number(loanInterestRate.replace(",", ".") || 0) : null;
-      const parsedLoanInstallments = type === "loan" ? (loanInstallments ? Number(loanInstallments) : null) : null;
-      const parsedLoanStart = type === "loan" ? (loanStartDate || null) : null;
-      const parsedLoanEnd = type === "loan" ? (loanEndDate || null) : null;
-      const parsedLoanInstallmentValues = type === "loan" && loanInstallmentValues.trim()
-        ? loanInstallmentValues.split(/[\n,;]/).map(v => Number(v.trim().replace(",", "."))).filter(v => !isNaN(v) && v > 0)
-        : null;
 
       const bank = detectBankLogo(cleanName);
       const payload: any = {
@@ -419,12 +364,6 @@ const Accounts = () => {
         icon: bank?.fileName || type,
         statement_closing_day: parsedClosingDay,
         payment_due_day: parsedDueDay,
-        loan_total_amount: parsedLoanTotal,
-        loan_interest_rate: parsedLoanRate,
-        loan_installments: parsedLoanInstallments,
-        loan_start_date: parsedLoanStart,
-        loan_end_date: parsedLoanEnd,
-        loan_installment_values: parsedLoanInstallmentValues,
       };
 
       if (!editingId) {
@@ -474,6 +413,65 @@ const Accounts = () => {
       toast.error(text);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveLoan = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    const cleanLoanName = loanName.trim();
+    if (!cleanLoanName) {
+      toast.error("Informe o nome do empréstimo.");
+      return;
+    }
+    const parsedTotal = Number(loanTotalAmountInput.replace(",", ".") || 0);
+    if (Number.isNaN(parsedTotal) || parsedTotal <= 0) {
+      toast.error("Informe o valor total do empréstimo.");
+      return;
+    }
+    const parsedRate = Number(loanInterestRateInput.replace(",", ".") || 0);
+    const parsedInstallments = Number(loanInstallmentsInput || 0);
+    if (!parsedInstallments || parsedInstallments < 1) {
+      toast.error("Informe o número de parcelas.");
+      return;
+    }
+    const parsedInstallmentValues = loanInstallmentValuesInput.trim()
+      ? loanInstallmentValuesInput.split(/[\n,;]/).map(v => Number(v.trim().replace(",", "."))).filter(v => !isNaN(v) && v > 0)
+      : null;
+
+    setSavingLoan(true);
+    try {
+      if (editingLoanId) {
+        await updateLoan(editingLoanId, {
+          name: cleanLoanName,
+          creditor: loanCreditor.trim() || null,
+          total_amount: parsedTotal,
+          interest_rate: parsedRate,
+          installments: parsedInstallments,
+          start_date: loanStartDateInput || null,
+          end_date: loanEndDateInput || null,
+          installment_values: parsedInstallmentValues,
+        });
+        toast.success("Empréstimo atualizado com sucesso!");
+      } else {
+        await createLoan({
+          user_id: "",
+          name: cleanLoanName,
+          creditor: loanCreditor.trim() || null,
+          total_amount: parsedTotal,
+          interest_rate: parsedRate,
+          installments: parsedInstallments,
+          start_date: loanStartDateInput || null,
+          end_date: loanEndDateInput || null,
+          installment_values: parsedInstallmentValues,
+        });
+        toast.success("Empréstimo criado com sucesso!");
+      }
+      resetLoanForm();
+      await loadLoans();
+    } catch (error: any) {
+      toast.error(error?.message || "Erro ao salvar empréstimo.");
+    } finally {
+      setSavingLoan(false);
     }
   };
 
@@ -532,63 +530,6 @@ const Accounts = () => {
     }
   };
 
-  const handlePayLoan = async () => {
-    if (!payLoanAccount) return;
-    const amount = Number(payLoanAmount.replace(",", "."));
-    if (Number.isNaN(amount) || amount <= 0) {
-      toast.error("Informe um valor válido para a parcela.");
-      return;
-    }
-
-    const nextParcel = (payLoanAccount.loan_paid_installments || 0) + 1;
-    const nominalInstallment = getLoanInstallmentValue(payLoanAccount, nextParcel) || 0;
-    const discount = nominalInstallment > 0 ? Math.max(0, nominalInstallment - amount) : 0;
-
-    setPayLoanSaving(true);
-    try {
-      const { data: userData, error: userError } = await supabase.auth.getUser();
-      if (userError) throw userError;
-      if (!userData.user) throw new Error("Usuário não autenticado.");
-
-      const { error: txError } = await supabase.from("transactions").insert({
-        user_id: userData.user.id,
-        type: "expense",
-        amount: amount,
-        description: payLoanDescription.trim() || `Parcela ${nextParcel}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}${discount > 0 ? ` (desconto ${formatCurrency(discount)})` : ''}`,
-        transaction_date: payLoanDate,
-        account_id: payLoanAccount.id,
-        paid: true,
-        paid_at: new Date().toISOString(),
-        source: "manual",
-      });
-      if (txError) throw txError;
-
-      const { error: updError } = await supabase
-        .from("accounts")
-        .update({
-          loan_paid_installments: nextParcel,
-        })
-        .eq("id", payLoanAccount.id)
-        .eq("user_id", userData.user.id);
-      if (updError) throw updError;
-
-      if (discount > 0) {
-        toast.success(`Parcela ${nextParcel} paga com ${formatCurrency(discount)} de desconto!`, { duration: 5000 });
-      } else {
-        toast.success(`Parcela ${nextParcel} paga com sucesso!`);
-      }
-      setPayLoanAccount(null);
-      setPayLoanAmount("");
-      setPayLoanDate(new Date().toISOString().slice(0, 10));
-      setPayLoanDescription("");
-      await loadAccounts();
-    } catch (error: any) {
-      toast.error(error?.message || "Erro ao registrar pagamento.");
-    } finally {
-      setPayLoanSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-5 max-w-full">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
@@ -602,15 +543,16 @@ const Accounts = () => {
             <p className="text-sm opacity-80 mt-1">{creditAccounts.length} cartão(ões)</p>
           </div>
         )}
-        {loanAccounts.length > 0 && (
+        {loans.length > 0 && (
           <div className="mt-3 pt-3 border-t border-white/20">
             <p className="text-sm opacity-90">Dívida em empréstimos</p>
             <p className="font-display text-2xl font-bold mt-1">{formatCurrency(totalLoanDebt)}</p>
-            <p className="text-sm opacity-80 mt-1">{loanAccounts.length} empréstimo(s)</p>
+            <p className="text-sm opacity-80 mt-1">{loans.length} empréstimo(s)</p>
           </div>
         )}
       </Card>
 
+      {/* === Contas === */}
       <div className="flex justify-between items-center">
         <h2 className="font-display font-bold text-lg">Minhas contas</h2>
         {accounts.length > 0 && (
@@ -684,63 +626,6 @@ const Accounts = () => {
               </div>
             )}
 
-            {type === "loan" && (
-              <div className="md:col-span-4 rounded-2xl border border-border bg-secondary/30 p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-8 h-8 rounded-full bg-primary-soft text-primary flex items-center justify-center">
-                    <HandCoins className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">Detalhes do empréstimo</p>
-                    <p className="text-xs text-muted-foreground">Registre os dados do contrato para acompanhar o pagamento.</p>
-                  </div>
-                </div>
-                <div className="grid md:grid-cols-3 gap-4">
-                  <div>
-                    <Label>Valor total do empréstimo</Label>
-                    <Input value={loanTotalAmount} onChange={(event) => setLoanTotalAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
-                    <p className="text-xs text-muted-foreground mt-1">Valor líquido recebido.</p>
-                  </div>
-                  <div>
-                    <Label>Taxa de juros (% a.a.)</Label>
-                    <Input value={loanInterestRate} onChange={(event) => setLoanInterestRate(event.target.value)} inputMode="decimal" placeholder="Ex: 12,5" className="mt-1.5" />
-                    <p className="text-xs text-muted-foreground mt-1">Percentual anual de juros.</p>
-                  </div>
-                  <div>
-                    <Label>Número de parcelas</Label>
-                    <Input value={loanInstallments} onChange={(event) => setLoanInstallments(event.target.value)} inputMode="numeric" placeholder="Ex: 24" className="mt-1.5" />
-                    <p className="text-xs text-muted-foreground mt-1">Total de parcelas do contrato.</p>
-                  </div>
-                </div>
-                <div className="grid md:grid-cols-2 gap-4 mt-4">
-                  <div>
-                    <Label>Data de início</Label>
-                    <Input type="date" value={loanStartDate} onChange={(event) => setLoanStartDate(event.target.value)} className="mt-1.5" />
-                  </div>
-                  <div>
-                    <Label>Data de fim (previsão)</Label>
-                    <Input type="date" value={loanEndDate} onChange={(event) => setLoanEndDate(event.target.value)} className="mt-1.5" />
-                  </div>
-                </div>
-                <div className="mt-4">
-                  <Label>Valores das parcelas (um por linha)</Label>
-                  <textarea
-                    value={loanInstallmentValues}
-                    onChange={(event) => setLoanInstallmentValues(event.target.value)}
-                    placeholder={`63,87\n83,87\n83,87`}
-                    className="mt-1.5 w-full min-h-[80px] rounded-lg border border-input bg-background px-3 py-2 text-sm font-mono"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Digite o valor de cada parcela em ordem, um por linha. Se deixar vazio, o sistema calcula pelo sistema PRICE.
-                  </p>
-                  {loanInstallmentValues.trim() && (
-                    <p className="text-xs text-success mt-1">
-                      {loanInstallmentValues.split(/[\n,;]/).filter(Boolean).length} parcela(s) informada(s)
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
             {message && <div className="md:col-span-4 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
             <div className="md:col-span-4 flex justify-end">
               <Button type="submit" disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
@@ -765,7 +650,107 @@ const Accounts = () => {
               onDelete={deleteAccount}
               onReconcile={setReconcileAccount}
               onHistory={setHistoryAccount}
-              onPayLoan={setPayLoanAccount}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* === Empréstimos === */}
+      <div className="flex justify-between items-center mt-6">
+        <h2 className="font-display font-bold text-lg flex items-center gap-2">
+          <HandCoins className="w-5 h-5 text-amber-600" />
+          Empréstimos
+        </h2>
+        <Button type="button" onClick={() => { if (showLoanForm) resetLoanForm(); else setShowLoanForm(true); }} className="bg-amber-500 hover:bg-amber-600 text-white shadow-glow">
+          {showLoanForm ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+          {showLoanForm ? "Cancelar" : "Novo empréstimo"}
+        </Button>
+      </div>
+
+      {showLoanForm && (
+        <Card className="p-5 shadow-soft border-border">
+          <div className="mb-4">
+            <h3 className="font-display font-bold text-lg">{editingLoanId ? "Editar empréstimo" : "Novo empréstimo"}</h3>
+            <p className="text-sm text-muted-foreground mt-1">Registre os dados do contrato para acompanhar o pagamento.</p>
+          </div>
+          <form onSubmit={handleSaveLoan} className="space-y-4">
+            <div className="grid md:grid-cols-2 gap-4">
+              <div>
+                <Label>Nome do empréstimo</Label>
+                <Input value={loanName} onChange={(e) => setLoanName(e.target.value)} placeholder="Ex: Financiamento carro" className="mt-1.5" required />
+              </div>
+              <div>
+                <Label>Credor (opcional)</Label>
+                <Input value={loanCreditor} onChange={(e) => setLoanCreditor(e.target.value)} placeholder="Ex: Banco do Brasil" className="mt-1.5" />
+              </div>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              <div>
+                <Label>Valor total do empréstimo</Label>
+                <Input value={loanTotalAmountInput} onChange={(e) => setLoanTotalAmountInput(e.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+                <p className="text-xs text-muted-foreground mt-1">Valor líquido recebido.</p>
+              </div>
+              <div>
+                <Label>Taxa de juros (% a.m.)</Label>
+                <Input value={loanInterestRateInput} onChange={(e) => setLoanInterestRateInput(e.target.value)} inputMode="decimal" placeholder="Ex: 1,5" className="mt-1.5" />
+                <p className="text-xs text-muted-foreground mt-1">Percentual mensal de juros.</p>
+              </div>
+              <div>
+                <Label>Número de parcelas</Label>
+                <Input value={loanInstallmentsInput} onChange={(e) => setLoanInstallmentsInput(e.target.value)} inputMode="numeric" placeholder="Ex: 24" className="mt-1.5" />
+              </div>
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div>
+                <Label>Data de início</Label>
+                <Input type="date" value={loanStartDateInput} onChange={(e) => setLoanStartDateInput(e.target.value)} className="mt-1.5" />
+              </div>
+              <div>
+                <Label>Data de fim (previsão)</Label>
+                <Input type="date" value={loanEndDateInput} onChange={(e) => setLoanEndDateInput(e.target.value)} className="mt-1.5" />
+              </div>
+            </div>
+            <div>
+              <Label>Valores das parcelas (um por linha)</Label>
+              <textarea
+                value={loanInstallmentValuesInput}
+                onChange={(e) => setLoanInstallmentValuesInput(e.target.value)}
+                placeholder={`63,87\n83,87\n83,87`}
+                className="mt-1.5 w-full min-h-[80px] rounded-lg border border-input bg-background px-3 py-2 text-sm font-mono"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Digite o valor de cada parcela em ordem, um por linha. Se deixar vazio, o sistema calcula pelo sistema PRICE.
+              </p>
+              {loanInstallmentValuesInput.trim() && (
+                <p className="text-xs text-success mt-1">
+                  {loanInstallmentValuesInput.split(/[\n,;]/).filter(Boolean).length} parcela(s) informada(s)
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={savingLoan} className="bg-amber-500 hover:bg-amber-600 text-white shadow-glow">
+                {savingLoan ? "Salvando..." : editingLoanId ? "Salvar alterações" : "Salvar empréstimo"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {!loading && loans.length === 0 && !showLoanForm && (
+        <Card className="p-6 shadow-soft border-border text-sm text-muted-foreground text-center">
+          Nenhum empréstimo cadastrado. Clique em "Novo empréstimo" para adicionar.
+        </Card>
+      )}
+
+      {loans.length > 0 && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {loans.map((loan) => (
+            <LoanCard
+              key={loan.id}
+              loan={loan}
+              payments={loanPayments[loan.id] || []}
+              onUpdate={loadLoans}
+              onEdit={startEditLoan}
             />
           ))}
         </div>
@@ -784,59 +769,6 @@ const Accounts = () => {
         accountId={historyAccount?.id || null}
         accountName={historyAccount?.name || ""}
       />
-
-      <AlertDialog open={payLoanAccount !== null} onOpenChange={(open) => { if (!open) { setPayLoanAccount(null); setPayLoanAmount(""); setPayLoanDescription(""); } }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Pagar parcela de {payLoanAccount?.name}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {(() => {
-                const nextParcel = (payLoanAccount?.loan_paid_installments || 0) + 1;
-                const nominal = payLoanAccount ? getLoanInstallmentValue(payLoanAccount, nextParcel) : null;
-                const isCustom = payLoanAccount?.loan_installment_values && payLoanAccount.loan_installment_values.length >= nextParcel;
-                return (
-                  <span>
-                    Parcela {nextParcel} de {payLoanAccount?.loan_installments || '?'}
-                    {nominal !== null && (
-                      <span className="block mt-1">
-                        Valor {isCustom ? 'do contrato' : 'calculado (PRICE)'}: <strong>{formatCurrency(nominal)}</strong>
-                        {payLoanAmount && Number(payLoanAmount.replace(",", ".")) > 0 && (
-                          <span className={Number(payLoanAmount.replace(",", ".")) < nominal ? "text-success" : Number(payLoanAmount.replace(",", ".")) > nominal ? "text-destructive" : ""}>
-                            {Number(payLoanAmount.replace(",", ".")) < nominal
-                              ? ` — Desconto: ${formatCurrency(nominal - Number(payLoanAmount.replace(",", ".")))}`
-                              : Number(payLoanAmount.replace(",", ".")) > nominal
-                                ? ` — Acima do valor: ${formatCurrency(Number(payLoanAmount.replace(",", ".")) - nominal)}`
-                                : ''}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </span>
-                );
-              })()}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="space-y-3 py-2">
-            <div>
-              <Label>Valor pago (com desconto)</Label>
-              <Input value={payLoanAmount} onChange={(event) => setPayLoanAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1" />
-              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o valor da parcela).</p>
-            </div>
-            <div>
-              <Label>Data do pagamento</Label>
-              <Input type="date" value={payLoanDate} onChange={(event) => setPayLoanDate(event.target.value)} className="mt-1" />
-            </div>
-            <div>
-              <Label>Descrição (opcional)</Label>
-              <Input value={payLoanDescription} onChange={(event) => setPayLoanDescription(event.target.value)} placeholder={`Parcela ${(payLoanAccount?.loan_paid_installments || 0) + 1}`} className="mt-1" />
-            </div>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => { setPayLoanAccount(null); setPayLoanAmount(""); setPayLoanDescription(""); }}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handlePayLoan} disabled={payLoanSaving} className="gradient-primary">{payLoanSaving ? "Registrando..." : "Confirmar pagamento"}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog open={deleteAccountState !== null} onOpenChange={(open) => { if (!open) setDeleteAccount(null); }}>
         <AlertDialogContent>

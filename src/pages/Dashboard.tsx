@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock, CalendarDays, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock, CalendarDays, RefreshCw, HandCoins, TrendingDown } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { iso, startOfMonth, endOfMonth, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
 import { supabase } from "@/lib/supabase";
@@ -13,6 +13,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import CashFlowProjection from "@/components/CashFlowProjection";
 import FinancialAssistant from "@/components/FinancialAssistant";
 import FinancialSummary from "@/components/FinancialSummary";
+import { Loan, LoanPayment, getLoans, getLoanPayments } from "@/lib/loans";
 
 type AccountRow = { id: string; name: string; type: string | null; initial_balance: number | null; current_balance: number | null };
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
@@ -45,6 +46,8 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [recurringItems, setRecurringItems] = useState<RecurringRow[]>([]);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [allLoanPayments, setAllLoanPayments] = useState<LoanPayment[]>([]);
 
   // Load master data (accounts, categories, telegram, recurrences) — once on mount
   useEffect(() => {
@@ -70,6 +73,20 @@ const Dashboard = () => {
       setCategories((categoriesResult.data || []) as CategoryRow[]);
       setTelegramConnected(Boolean(telegramResult.data && telegramResult.data.length > 0));
       setRecurringItems((recurringResult.data || []) as RecurringRow[]);
+
+      // Load loans data
+      try {
+        const loanList = await getLoans();
+        setLoans(loanList);
+        const payments: LoanPayment[] = [];
+        for (const loan of loanList) {
+          const loanPayments = await getLoanPayments(loan.id);
+          payments.push(...loanPayments);
+        }
+        setAllLoanPayments(payments);
+      } catch (e) {
+        console.error("Erro ao carregar empréstimos:", e);
+      }
     };
     loadMasterData();
   }, []);
@@ -178,6 +195,40 @@ const Dashboard = () => {
         <StatCard label="Despesas pagas" value={formatCurrency(paidExpense)} icon={CheckCircle2} tone="success" subtitle="Pago" />
         <StatCard label="Despesas pendentes" value={formatCurrency(pendingExpense)} icon={Clock} tone="warning" subtitle="Pendente" />
       </div>
+
+      {loans.length > 0 && (() => {
+        const totalLoanDebt = loans.reduce((sum, l) => sum + l.current_balance, 0);
+        const totalLoanDiscount = allLoanPayments.reduce((sum, p) => sum + p.discount, 0);
+        const totalPaidInstallments = loans.reduce((sum, l) => sum + l.paid_installments, 0);
+        const totalInstallments = loans.reduce((sum, l) => sum + l.installments, 0);
+        return (
+          <Card className="p-6 shadow-soft border-border rounded-xl bg-amber-50/50">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
+                <HandCoins className="w-5 h-5 text-amber-600" />
+              </div>
+              <div>
+                <h3 className="font-display font-bold">Empréstimos</h3>
+                <p className="text-xs text-muted-foreground">{loans.length} empréstimo(s) ativo(s)</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div>
+                <p className="text-xs text-muted-foreground">Dívida restante</p>
+                <p className="font-display text-xl font-bold mt-1">{formatCurrency(totalLoanDebt)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Parcelas pagas</p>
+                <p className="font-display text-xl font-bold mt-1">{totalPaidInstallments}/{totalInstallments}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground flex items-center gap-1"><TrendingDown className="w-3 h-3 text-success" />Descontos obtidos</p>
+                <p className="font-display text-xl font-bold mt-1 text-success">{formatCurrency(totalLoanDiscount)}</p>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
 
       <FinancialSummary />
 

@@ -16,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock } from "lucide-react";
+import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock, HandCoins, TrendingDown } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { iso, startOfMonth, endOfMonth, addMonths, addMonthsKeepingDay, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
 import { getInvoiceMonth, getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
@@ -24,6 +24,7 @@ import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
 import { logAudit } from "@/lib/audit-logger";
 import { toast } from "sonner";
+import { Loan, LoanPayment, getLoans, getLoanPayments } from "@/lib/loans";
 
 type AccountRow = {
   id: string;
@@ -53,6 +54,15 @@ type TransactionRow = {
   installment_total: number | null;
 };
 
+type LoanPaymentRow = LoanPayment & {
+  _isLoanPayment: true;
+  _loanName: string;
+};
+
+type DisplayRow = TransactionRow | LoanPaymentRow;
+
+const isLoanPaymentRow = (row: DisplayRow): row is LoanPaymentRow => '_isLoanPayment' in row;
+
 const today = new Date().toISOString().slice(0, 10);
 const toNumber = (value: string) => Number(value.replace(".", "").replace(",", "."));
 const toInputAmount = (value: number) => String(value || 0).replace(".", ",");
@@ -71,6 +81,7 @@ const fieldClass = "mt-1.5 h-11 w-full rounded-xl border border-input bg-backgro
 
 const Transactions = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [loanPaymentRows, setLoanPaymentRows] = useState<LoanPaymentRow[]>([]);
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,23 +112,45 @@ const Transactions = () => {
   const canInstallment = txType === "expense" && selectedAccount?.type === "credit" && !editingId;
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === txType || category.type === "both"), [categories, txType]);
 
-  const filteredTransactions = useMemo(() => transactions
-    .filter((transaction) => {
-      const txDate = getTransactionDisplayDate(transaction);
-      if (startDate && txDate < startDate) return false;
-      if (endDate && txDate > endDate) return false;
-      if (q && !transaction.description.toLowerCase().includes(q.toLowerCase())) return false;
-      if (filter === "telegram") return transaction.source === "telegram";
-      if (filter === "paid") return Boolean(transaction.paid);
-      if (filter === "pending") return !transaction.paid;
-      if (filter !== "all" && transaction.type !== filter) return false;
-      return true;
-    })
-    .sort((a, b) => getTransactionDisplayDate(b).localeCompare(getTransactionDisplayDate(a)) || b.id.localeCompare(a.id)),
-    [transactions, startDate, endDate, q, filter]);
+  const filteredTransactions = useMemo((): DisplayRow[] => {
+    const filteredTx = transactions
+      .filter((transaction) => {
+        const txDate = getTransactionDisplayDate(transaction);
+        if (startDate && txDate < startDate) return false;
+        if (endDate && txDate > endDate) return false;
+        if (q && !transaction.description.toLowerCase().includes(q.toLowerCase())) return false;
+        if (filter === "telegram") return transaction.source === "telegram";
+        if (filter === "paid") return Boolean(transaction.paid);
+        if (filter === "pending") return !transaction.paid;
+        if (filter !== "all" && transaction.type !== filter) return false;
+        return true;
+      });
 
-  const pendingTotal = useMemo(() => filteredTransactions.filter((t) => t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0), [filteredTransactions]);
-  const paidTotal = useMemo(() => filteredTransactions.filter((t) => t.type === "expense" && t.paid).reduce((sum, t) => sum + Number(t.amount || 0), 0), [filteredTransactions]);
+    // Include loan payments based on filter
+    const filteredLoanPayments = (filter === "all" || filter === "expense" || filter === "paid")
+      ? loanPaymentRows.filter((lp) => {
+          if (startDate && lp.payment_date < startDate) return false;
+          if (endDate && lp.payment_date > endDate) return false;
+          if (q && !lp._loanName.toLowerCase().includes(q.toLowerCase()) && !(lp.description || '').toLowerCase().includes(q.toLowerCase())) return false;
+          return true;
+        })
+      : [];
+
+    const combined: DisplayRow[] = [...filteredTx, ...filteredLoanPayments];
+    combined.sort((a, b) => {
+      const dateA = isLoanPaymentRow(a) ? a.payment_date : getTransactionDisplayDate(a);
+      const dateB = isLoanPaymentRow(b) ? b.payment_date : getTransactionDisplayDate(b);
+      return dateB.localeCompare(dateA) || b.id.localeCompare(a.id);
+    });
+    return combined;
+  }, [transactions, loanPaymentRows, startDate, endDate, q, filter]);
+
+  const pendingTotal = useMemo(() => filteredTransactions.filter((t) => !isLoanPaymentRow(t) && t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number((t as TransactionRow).amount || 0), 0), [filteredTransactions]);
+  const paidTotal = useMemo(() => {
+    const txPaid = filteredTransactions.filter((t) => !isLoanPaymentRow(t) && t.type === "expense" && t.paid).reduce((sum, t) => sum + Number((t as TransactionRow).amount || 0), 0);
+    const loanPaid = filteredTransactions.filter(isLoanPaymentRow).reduce((sum, t) => sum + t.paid_amount, 0);
+    return txPaid + loanPaid;
+  }, [filteredTransactions]);
 
   const setPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
@@ -192,13 +225,29 @@ const Transactions = () => {
     setLoading(false);
   };
 
+  const loadLoanPayments = async () => {
+    try {
+      const loans = await getLoans();
+      const rows: LoanPaymentRow[] = [];
+      for (const loan of loans) {
+        const payments = await getLoanPayments(loan.id);
+        for (const p of payments) {
+          rows.push({ ...p, _isLoanPayment: true, _loanName: loan.name });
+        }
+      }
+      setLoanPaymentRows(rows);
+    } catch (error) {
+      console.error("Erro ao carregar pagamentos de empréstimos:", error);
+    }
+  };
+
   const loadData = async () => {
     setLoading(true);
     await loadMasterData();
-    await loadTransactions(startDate, endDate);
+    await Promise.all([loadTransactions(startDate, endDate), loadLoanPayments()]);
   };
 
-  useEffect(() => { loadMasterData(); }, []);
+  useEffect(() => { loadMasterData(); loadLoanPayments(); }, []);
   useEffect(() => { loadTransactions(startDate, endDate); }, [startDate, endDate]);
   useEffect(() => {
     const firstCompatibleCategory = filteredCategories[0];
@@ -419,10 +468,69 @@ const Transactions = () => {
         ) : (
           <>
             <div className="overflow-x-auto hidden md:block">
-              <table className="w-full text-sm"><thead className="bg-secondary/50 text-xs text-muted-foreground uppercase"><tr><th className="text-left px-5 py-3 font-medium">Descrição</th><th className="text-left px-3 py-3 font-medium">Categoria</th><th className="text-left px-3 py-3 font-medium">Conta</th><th className="text-left px-3 py-3 font-medium">Data da parcela</th><th className="text-left px-3 py-3 font-medium">Status</th><th className="text-right px-3 py-3 font-medium">Valor</th><th className="text-right px-5 py-3 font-medium">Ações</th></tr></thead><tbody>{filteredTransactions.map((transaction) => { const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; const account = transaction.account_id ? accountById.get(transaction.account_id) : null; const displayDate = getTransactionDisplayDate(transaction); return <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40"><td className="px-5 py-3"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>{category?.icon || "📌"}</div><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><div className="flex gap-1 flex-wrap mt-0.5">{transaction.installment_total && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{transaction.installment_number}/{transaction.installment_total}</Badge>}{transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}</div></div></div></td><td className="px-3 py-3 text-muted-foreground">{category?.name || "Sem categoria"}</td><td className="px-3 py-3 text-muted-foreground">{account?.name || "Sem conta"}</td><td className="px-3 py-3 text-muted-foreground">{new Date(`${displayDate}T12:00:00`).toLocaleDateString("pt-BR")}</td><td className="px-3 py-3"><button type="button" onClick={() => togglePaid(transaction)} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>{transaction.paid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}{transaction.paid ? "Pago" : "Pendente"}</button></td><td className={`px-3 py-3 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</td><td className="px-5 py-3"><div className="flex justify-end gap-1"><button type="button" onClick={() => startEdit(transaction)} className="p-1.5 rounded-full hover:bg-secondary" title="Editar transação"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button><button type="button" onClick={() => deleteTransaction(transaction)} className="p-1.5 rounded-full hover:bg-destructive-soft" title="Excluir transação"><Trash2 className="w-3.5 h-3.5 text-destructive" /></button></div></td></tr>; })}</tbody></table>
+              <table className="w-full text-sm"><thead className="bg-secondary/50 text-xs text-muted-foreground uppercase"><tr><th className="text-left px-5 py-3 font-medium">Descrição</th><th className="text-left px-3 py-3 font-medium">Categoria</th><th className="text-left px-3 py-3 font-medium">Conta</th><th className="text-left px-3 py-3 font-medium">Data da parcela</th><th className="text-left px-3 py-3 font-medium">Status</th><th className="text-right px-3 py-3 font-medium">Valor</th><th className="text-right px-5 py-3 font-medium">Ações</th></tr></thead><tbody>{filteredTransactions.map((row) => {
+                if (isLoanPaymentRow(row)) {
+                  return (
+                    <tr key={`lp-${row.id}`} className="border-t border-border hover:bg-secondary/40">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0 bg-amber-100">
+                            <HandCoins className="w-4 h-4 text-amber-600" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{row._loanName} — Parcela {row.installment_number}</p>
+                            {row.description && <p className="text-[11px] text-muted-foreground">{row.description}</p>}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-amber-600 font-medium">Empréstimo</td>
+                      <td className="px-3 py-3 text-muted-foreground">—</td>
+                      <td className="px-3 py-3 text-muted-foreground">{new Date(`${row.payment_date}T12:00:00`).toLocaleDateString("pt-BR")}</td>
+                      <td className="px-3 py-3"><span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium bg-success/10 text-success"><CheckCircle2 className="w-3 h-3" />Pago</span></td>
+                      <td className="px-3 py-3 text-right">
+                        <span className="font-semibold">-{formatCurrency(row.paid_amount)}</span>
+                        {row.discount > 0 && (
+                          <Badge variant="outline" className="ml-1.5 h-4 px-1.5 text-[10px] border-success text-success">
+                            <TrendingDown className="w-2.5 h-2.5 mr-0.5" />-{formatCurrency(row.discount)}
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-5 py-3"><div className="flex justify-end gap-1 text-muted-foreground text-xs">—</div></td>
+                    </tr>
+                  );
+                }
+                const transaction = row as TransactionRow;
+                const category = transaction.category_id ? categoryById.get(transaction.category_id) : null; const account = transaction.account_id ? accountById.get(transaction.account_id) : null; const displayDate = getTransactionDisplayDate(transaction); return <tr key={transaction.id} className="border-t border-border hover:bg-secondary/40"><td className="px-5 py-3"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0" style={{ backgroundColor: `${category?.color || "#64748b"}20` }}>{category?.icon || "📌"}</div><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><div className="flex gap-1 flex-wrap mt-0.5">{transaction.installment_total && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{transaction.installment_number}/{transaction.installment_total}</Badge>}{transaction.source === "telegram" && <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-telegram text-telegram"><Send className="w-2.5 h-2.5 mr-0.5" />Telegram</Badge>}</div></div></div></td><td className="px-3 py-3 text-muted-foreground">{category?.name || "Sem categoria"}</td><td className="px-3 py-3 text-muted-foreground">{account?.name || "Sem conta"}</td><td className="px-3 py-3 text-muted-foreground">{new Date(`${displayDate}T12:00:00`).toLocaleDateString("pt-BR")}</td><td className="px-3 py-3"><button type="button" onClick={() => togglePaid(transaction)} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>{transaction.paid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}{transaction.paid ? "Pago" : "Pendente"}</button></td><td className={`px-3 py-3 text-right font-semibold ${transaction.type === "income" ? "text-success" : ""}`}>{transaction.type === "income" ? "+" : "-"}{formatCurrency(Number(transaction.amount))}</td><td className="px-5 py-3"><div className="flex justify-end gap-1"><button type="button" onClick={() => startEdit(transaction)} className="p-1.5 rounded-full hover:bg-secondary" title="Editar transação"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button><button type="button" onClick={() => deleteTransaction(transaction)} className="p-1.5 rounded-full hover:bg-destructive-soft" title="Excluir transação"><Trash2 className="w-3.5 h-3.5 text-destructive" /></button></div></td></tr>;
+              })}</tbody></table>
             </div>
             <div className="md:hidden">
-              {filteredTransactions.map((transaction) => {
+              {filteredTransactions.map((row) => {
+                if (isLoanPaymentRow(row)) {
+                  return (
+                    <Card key={`lp-${row.id}`} className="p-3 mb-2 border-border shadow-soft">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-full flex items-center justify-center text-base flex-shrink-0 bg-amber-100">
+                          <HandCoins className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm truncate">{row._loanName} — Parcela {row.installment_number}</p>
+                          <p className="text-xs text-amber-600">Empréstimo</p>
+                          <p className="text-xs text-muted-foreground">{new Date(`${row.payment_date}T12:00:00`).toLocaleDateString("pt-BR")}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-semibold text-sm">-{formatCurrency(row.paid_amount)}</p>
+                          {row.discount > 0 && (
+                            <Badge variant="outline" className="h-4 px-1.5 text-[10px] mt-1 border-success text-success">
+                              -{formatCurrency(row.discount)}
+                            </Badge>
+                          )}
+                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] mt-1 bg-success/10 text-success">Pago</span>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                }
+                const transaction = row as TransactionRow;
                 const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
                 const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
                 const displayDate = getTransactionDisplayDate(transaction);
