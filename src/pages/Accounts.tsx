@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History, HandCoins } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History, HandCoins, CheckCircle } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -135,7 +135,7 @@ const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl
 
 const RECONCILABLE_TYPES: AccountType[] = ["bank", "wallet", "pix", "investment", "cash"];
 
-const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void; onReconcile: (account: AccountRow) => void; onHistory: (account: AccountRow) => void }) => {
+const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory, onPayLoan }: { account: AccountRow; onEdit: (account: AccountRow) => void; onDelete: (account: AccountRow) => void; onReconcile: (account: AccountRow) => void; onHistory: (account: AccountRow) => void; onPayLoan?: (account: AccountRow) => void }) => {
   const detected = detectBankLogo(account.name);
   const logoUrl = getStorageLogoUrl(detected);
   const color = account.color || detected?.color || defaultColorByType[account.type] || "#3b82f6";
@@ -152,6 +152,11 @@ const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory }: { ac
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
+          {account.type === 'loan' && onPayLoan && (
+            <button type="button" onClick={() => onPayLoan(account)} className="p-1.5 rounded-md hover:bg-success-soft" title="Pagar parcela">
+              <CheckCircle className="w-3.5 h-3.5 text-success" />
+            </button>
+          )}
           {RECONCILABLE_TYPES.includes(account.type) && (
             <>
               <button type="button" onClick={() => onReconcile(account)} className="p-1.5 rounded-md hover:bg-secondary" title="Conciliar saldo">
@@ -222,6 +227,11 @@ const Accounts = () => {
   const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
   const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
   const [deleteAccountState, setDeleteAccount] = useState<AccountRow | null>(null);
+  const [payLoanAccount, setPayLoanAccount] = useState<AccountRow | null>(null);
+  const [payLoanAmount, setPayLoanAmount] = useState("");
+  const [payLoanDate, setPayLoanDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payLoanDescription, setPayLoanDescription] = useState("");
+  const [payLoanSaving, setPayLoanSaving] = useState(false);
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
@@ -458,6 +468,55 @@ const Accounts = () => {
     }
   };
 
+  const handlePayLoan = async () => {
+    if (!payLoanAccount) return;
+    const amount = Number(payLoanAmount.replace(",", "."));
+    if (Number.isNaN(amount) || amount <= 0) {
+      toast.error("Informe um valor válido para a parcela.");
+      return;
+    }
+
+    setPayLoanSaving(true);
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) throw new Error("Usuário não autenticado.");
+
+      const { error: txError } = await supabase.from("transactions").insert({
+        user_id: userData.user.id,
+        type: "expense",
+        amount: amount,
+        description: payLoanDescription.trim() || `Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}`,
+        transaction_date: payLoanDate,
+        account_id: payLoanAccount.id,
+        paid: true,
+        paid_at: new Date().toISOString(),
+        source: "manual",
+      });
+      if (txError) throw txError;
+
+      const { error: updError } = await supabase
+        .from("accounts")
+        .update({
+          loan_paid_installments: (payLoanAccount.loan_paid_installments || 0) + 1,
+        })
+        .eq("id", payLoanAccount.id)
+        .eq("user_id", userData.user.id);
+      if (updError) throw updError;
+
+      toast.success(`Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1} paga com sucesso!`);
+      setPayLoanAccount(null);
+      setPayLoanAmount("");
+      setPayLoanDate(new Date().toISOString().slice(0, 10));
+      setPayLoanDescription("");
+      await loadAccounts();
+    } catch (error: any) {
+      toast.error(error?.message || "Erro ao registrar pagamento.");
+    } finally {
+      setPayLoanSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-full">
       <Card className="p-6 gradient-primary text-primary-foreground shadow-elevated border-0">
@@ -617,6 +676,7 @@ const Accounts = () => {
               onDelete={deleteAccount}
               onReconcile={setReconcileAccount}
               onHistory={setHistoryAccount}
+              onPayLoan={setPayLoanAccount}
             />
           ))}
         </div>
@@ -635,6 +695,35 @@ const Accounts = () => {
         accountId={historyAccount?.id || null}
         accountName={historyAccount?.name || ""}
       />
+
+      <AlertDialog open={payLoanAccount !== null} onOpenChange={(open) => { if (!open) { setPayLoanAccount(null); setPayLoanAmount(""); setPayLoanDescription(""); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Pagar parcela de {payLoanAccount?.name}</AlertDialogTitle>
+            <AlertDialogDescription>
+              Parcela {(payLoanAccount?.loan_paid_installments || 0) + 1} de {payLoanAccount?.loan_installments || '?'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-3 py-2">
+            <div>
+              <Label>Valor da parcela</Label>
+              <Input value={payLoanAmount} onChange={(event) => setPayLoanAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1" />
+            </div>
+            <div>
+              <Label>Data do pagamento</Label>
+              <Input type="date" value={payLoanDate} onChange={(event) => setPayLoanDate(event.target.value)} className="mt-1" />
+            </div>
+            <div>
+              <Label>Descrição (opcional)</Label>
+              <Input value={payLoanDescription} onChange={(event) => setPayLoanDescription(event.target.value)} placeholder={`Parcela ${(payLoanAccount?.loan_paid_installments || 0) + 1}`} className="mt-1" />
+            </div>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => { setPayLoanAccount(null); setPayLoanAmount(""); setPayLoanDescription(""); }}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handlePayLoan} disabled={payLoanSaving} className="gradient-primary">{payLoanSaving ? "Registrando..." : "Confirmar pagamento"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={deleteAccountState !== null} onOpenChange={(open) => { if (!open) setDeleteAccount(null); }}>
         <AlertDialogContent>
