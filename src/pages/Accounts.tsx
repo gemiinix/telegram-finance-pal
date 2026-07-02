@@ -476,6 +476,11 @@ const Accounts = () => {
       return;
     }
 
+    const nominalInstallment = payLoanAccount.loan_total_amount && payLoanAccount.loan_installments
+      ? payLoanAccount.loan_total_amount / payLoanAccount.loan_installments
+      : 0;
+    const discount = nominalInstallment > 0 ? Math.max(0, nominalInstallment - amount) : 0;
+
     setPayLoanSaving(true);
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -486,7 +491,7 @@ const Accounts = () => {
         user_id: userData.user.id,
         type: "expense",
         amount: amount,
-        description: payLoanDescription.trim() || `Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}`,
+        description: payLoanDescription.trim() || `Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}${discount > 0 ? ` (desconto ${formatCurrency(discount)})` : ''}`,
         transaction_date: payLoanDate,
         account_id: payLoanAccount.id,
         paid: true,
@@ -504,7 +509,12 @@ const Accounts = () => {
         .eq("user_id", userData.user.id);
       if (updError) throw updError;
 
-      toast.success(`Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1} paga com sucesso!`);
+      const nextParcel = (payLoanAccount.loan_paid_installments || 0) + 1;
+      if (discount > 0) {
+        toast.success(`Parcela ${nextParcel} paga com ${formatCurrency(discount)} de desconto!`, { duration: 5000 });
+      } else {
+        toast.success(`Parcela ${nextParcel} paga com sucesso!`);
+      }
       setPayLoanAccount(null);
       setPayLoanAmount("");
       setPayLoanDate(new Date().toISOString().slice(0, 10));
@@ -702,12 +712,27 @@ const Accounts = () => {
             <AlertDialogTitle>Pagar parcela de {payLoanAccount?.name}</AlertDialogTitle>
             <AlertDialogDescription>
               Parcela {(payLoanAccount?.loan_paid_installments || 0) + 1} de {payLoanAccount?.loan_installments || '?'}
+              {payLoanAccount?.loan_total_amount && payLoanAccount?.loan_installments && (
+                <span className="block mt-1 text-xs">
+                  Valor nominal: <strong>{formatCurrency(payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)}</strong>
+                  {payLoanAmount && Number(payLoanAmount.replace(",", ".")) > 0 && (
+                    <span className="text-success">
+                      {Number(payLoanAmount.replace(",", ".")) < (payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)
+                        ? ` — Desconto: ${formatCurrency((payLoanAccount.loan_total_amount / payLoanAccount.loan_installments) - Number(payLoanAmount.replace(",", ".")))}`
+                        : Number(payLoanAmount.replace(",", ".")) > (payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)
+                          ? ` — Atenção: acima do valor nominal`
+                          : ''}
+                    </span>
+                  )}
+                </span>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-3 py-2">
             <div>
-              <Label>Valor da parcela</Label>
+              <Label>Valor pago (com desconto)</Label>
               <Input value={payLoanAmount} onChange={(event) => setPayLoanAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1" />
+              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o nominal).</p>
             </div>
             <div>
               <Label>Data do pagamento</Label>
