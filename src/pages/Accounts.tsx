@@ -779,7 +779,7 @@ const Accounts = () => {
                 const nominal = payLoanAccount ? getLoanInstallmentValue(payLoanAccount, nextParcel) : null;
                 const isCustom = payLoanAccount?.loan_installment_values && payLoanAccount.loan_installment_values.length >= nextParcel;
                 return (
-                  <>
+                  <span>
                     Parcela {nextParcel} de {payLoanAccount?.loan_installments || '?'}
                     {nominal !== null && (
                       <span className="block mt-1">
@@ -793,9 +793,9 @@ const Accounts = () => {
                                 : ''}
                           </span>
                         )}
-                      </>
+                      </span>
                     )}
-                  </>
+                  </span>
                 );
               })()}
             </AlertDialogDescription>
