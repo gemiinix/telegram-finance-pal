@@ -32,6 +32,7 @@ type AccountRow = {
   loan_start_date: string | null;
   loan_end_date: string | null;
   loan_paid_installments: number | null;
+  loan_installment_values: number[] | null;
 };
 
 const iconMap = {
@@ -98,6 +99,46 @@ const parseOptionalDay = (value: string, field: string) => {
     throw new Error(`${field} deve ser um número entre 1 e 31.`);
   }
   return parsed;
+};
+
+// Cálculo de parcelas pelo sistema PRICE (parcelas iguais)
+// PMT = PV * (i * (1+i)^n) / ((1+i)^n - 1)
+const calculatePRICE = (principal: number, monthlyRate: number, installments: number): number[] => {
+  if (monthlyRate <= 0) {
+    const equal = principal / installments;
+    return Array.from({ length: installments }, () => equal);
+  }
+  const pmt = principal * (monthlyRate * Math.pow(1 + monthlyRate, installments)) / (Math.pow(1 + monthlyRate, installments) - 1);
+  const values: number[] = [];
+  let balance = principal;
+  for (let i = 0; i < installments; i++) {
+    const interest = balance * monthlyRate;
+    const amortization = pmt - interest;
+    values.push(Number(pmt.toFixed(2)));
+    balance = Math.max(0, balance - amortization);
+  }
+  // Ajustar última parcela para zerar o saldo
+  const total = values.reduce((s, v) => s + v, 0);
+  if (Math.abs(total - principal) > 0.01) {
+    values[values.length - 1] = Number((values[values.length - 1] + (principal - total)).toFixed(2));
+  }
+  return values;
+};
+
+const getLoanInstallmentValue = (account: AccountRow, installmentNumber: number): number | null => {
+  if (!account.loan_total_amount || !account.loan_installments || installmentNumber < 1 || installmentNumber > account.loan_installments) return null;
+  // Se tem valores customizados, usa eles
+  if (account.loan_installment_values && account.loan_installment_values.length >= installmentNumber) {
+    return Number(account.loan_installment_values[installmentNumber - 1]);
+  }
+  // Senão, calcula PRICE usando a taxa mensal
+  if (account.loan_interest_rate) {
+    const monthlyRate = account.loan_interest_rate / 100;
+    const values = calculatePRICE(account.loan_total_amount, monthlyRate, account.loan_installments);
+    return values[installmentNumber - 1] || null;
+  }
+  // Se não tem taxa, divide igual
+  return Number((account.loan_total_amount / account.loan_installments).toFixed(2));
 };
 
 const AccountLogo = ({ account, logoUrl, color }: { account: AccountRow; logoUrl: string; color: string }) => {
@@ -254,7 +295,7 @@ const Accounts = () => {
 
       const { data, error } = await supabase
         .from("accounts")
-        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day, loan_total_amount, loan_interest_rate, loan_installments, loan_start_date, loan_end_date, loan_paid_installments")
+        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day, loan_total_amount, loan_interest_rate, loan_installments, loan_start_date, loan_end_date, loan_paid_installments, loan_installment_values")
         .eq("user_id", userData.user.id)
         .order("created_at", { ascending: true });
 
@@ -711,28 +752,36 @@ const Accounts = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Pagar parcela de {payLoanAccount?.name}</AlertDialogTitle>
             <AlertDialogDescription>
-              Parcela {(payLoanAccount?.loan_paid_installments || 0) + 1} de {payLoanAccount?.loan_installments || '?'}
-              {payLoanAccount?.loan_total_amount && payLoanAccount?.loan_installments && (
-                <span className="block mt-1 text-xs">
-                  Valor nominal: <strong>{formatCurrency(payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)}</strong>
-                  {payLoanAmount && Number(payLoanAmount.replace(",", ".")) > 0 && (
-                    <span className="text-success">
-                      {Number(payLoanAmount.replace(",", ".")) < (payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)
-                        ? ` — Desconto: ${formatCurrency((payLoanAccount.loan_total_amount / payLoanAccount.loan_installments) - Number(payLoanAmount.replace(",", ".")))}`
-                        : Number(payLoanAmount.replace(",", ".")) > (payLoanAccount.loan_total_amount / payLoanAccount.loan_installments)
-                          ? ` — Atenção: acima do valor nominal`
-                          : ''}
-                    </span>
-                  )}
-                </span>
-              )}
+              {(() => {
+                const nextParcel = (payLoanAccount?.loan_paid_installments || 0) + 1;
+                const nominal = payLoanAccount ? getLoanInstallmentValue(payLoanAccount, nextParcel) : null;
+                return (
+                  <>
+                    Parcela {nextParcel} de {payLoanAccount?.loan_installments || '?'}
+                    {nominal !== null && (
+                      <span className="block mt-1">
+                        Valor calculado: <strong>{formatCurrency(nominal)}</strong>
+                        {payLoanAmount && Number(payLoanAmount.replace(",", ".")) > 0 && (
+                          <span className={Number(payLoanAmount.replace(",", ".")) < nominal ? "text-success" : Number(payLoanAmount.replace(",", ".")) > nominal ? "text-destructive" : ""}>
+                            {Number(payLoanAmount.replace(",", ".")) < nominal
+                              ? ` — Desconto: ${formatCurrency(nominal - Number(payLoanAmount.replace(",", ".")))}`
+                              : Number(payLoanAmount.replace(",", ".")) > nominal
+                                ? ` — Acima do valor: ${formatCurrency(Number(payLoanAmount.replace(",", ".")) - nominal)}`
+                                : ''}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-3 py-2">
             <div>
               <Label>Valor pago (com desconto)</Label>
               <Input value={payLoanAmount} onChange={(event) => setPayLoanAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1" />
-              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o nominal).</p>
+              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o calculado).</p>
             </div>
             <div>
               <Label>Data do pagamento</Label>
