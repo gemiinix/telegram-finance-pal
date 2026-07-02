@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History } from "lucide-react";
+import { Plus, Wallet, Landmark, CreditCard, Banknote, TrendingUp, X, Pencil, Trash2, CalendarDays, Scale, History, HandCoins } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { BankLogo, detectBankLogo } from "@/lib/bank-logos";
@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import ReconcileDialog from "@/components/ReconcileDialog";
 import ReconciliationHistory from "@/components/ReconciliationHistory";
 
-type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash";
+type AccountType = "bank" | "wallet" | "credit" | "pix" | "investment" | "cash" | "loan";
 
 type AccountRow = {
   id: string;
@@ -26,6 +26,12 @@ type AccountRow = {
   icon: string | null;
   statement_closing_day: number | null;
   payment_due_day: number | null;
+  loan_total_amount: number | null;
+  loan_interest_rate: number | null;
+  loan_installments: number | null;
+  loan_start_date: string | null;
+  loan_end_date: string | null;
+  loan_paid_installments: number | null;
 };
 
 const iconMap = {
@@ -35,6 +41,7 @@ const iconMap = {
   pix: Banknote,
   investment: TrendingUp,
   cash: Banknote,
+  loan: HandCoins,
 };
 
 const accountTypes = [
@@ -44,6 +51,7 @@ const accountTypes = [
   { value: "pix", label: "Pix" },
   { value: "investment", label: "Investimentos" },
   { value: "cash", label: "Dinheiro" },
+  { value: "loan", label: "Empréstimo" },
 ] as const;
 
 const defaultColorByType: Record<AccountType, string> = {
@@ -53,6 +61,7 @@ const defaultColorByType: Record<AccountType, string> = {
   pix: "#06b6d4",
   investment: "#0ea5e9",
   cash: "#64748b",
+  loan: "#f59e0b",
 };
 
 const getStorageLogoUrl = (bank: BankLogo | null) => {
@@ -172,6 +181,17 @@ const AccountCard = ({ account, onEdit, onDelete, onReconcile, onHistory }: { ac
               {account.payment_due_day && <span className="rounded-full bg-secondary px-2 py-0.5">Vence dia {account.payment_due_day}</span>}
             </div>
           )}
+          {account.type === "loan" && (
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
+              {account.loan_total_amount && <span className="rounded-full bg-secondary px-2 py-0.5">Total: {formatCurrency(Number(account.loan_total_amount))}</span>}
+              {account.loan_installments && (
+                <span className="rounded-full bg-secondary px-2 py-0.5">
+                  {account.loan_paid_installments || 0}/{account.loan_installments} parcelas
+                </span>
+              )}
+              {account.loan_interest_rate && <span className="rounded-full bg-secondary px-2 py-0.5">{account.loan_interest_rate}% a.a.</span>}
+            </div>
+          )}
         </div>
         <div className="w-12 h-1 rounded-full" style={{ backgroundColor: rgba(color, 0.16) }}>
           <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: color }} />
@@ -193,6 +213,11 @@ const Accounts = () => {
   const [currentBalance, setCurrentBalance] = useState("");
   const [statementClosingDay, setStatementClosingDay] = useState("");
   const [paymentDueDay, setPaymentDueDay] = useState("");
+  const [loanTotalAmount, setLoanTotalAmount] = useState("");
+  const [loanInterestRate, setLoanInterestRate] = useState("");
+  const [loanInstallments, setLoanInstallments] = useState("");
+  const [loanStartDate, setLoanStartDate] = useState("");
+  const [loanEndDate, setLoanEndDate] = useState("");
   const [message, setMessage] = useState("");
   const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
   const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
@@ -200,10 +225,12 @@ const Accounts = () => {
 
   const detectedBank = useMemo(() => detectBankLogo(name), [name]);
   const detectedPreviewUrl = getStorageLogoUrl(detectedBank);
-  const nonCreditAccounts = accounts.filter(a => a.type !== 'credit');
+  const nonCreditAccounts = accounts.filter(a => a.type !== 'credit' && a.type !== 'loan');
   const creditAccounts = accounts.filter(a => a.type === 'credit');
+  const loanAccounts = accounts.filter(a => a.type === 'loan');
   const total = nonCreditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const totalCreditDebt = creditAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
+  const totalLoanDebt = loanAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0);
   const shouldShowForm = showForm || (!loading && accounts.length === 0) || Boolean(editingId);
 
   const loadAccounts = async () => {
@@ -217,7 +244,7 @@ const Accounts = () => {
 
       const { data, error } = await supabase
         .from("accounts")
-        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day")
+        .select("id, name, type, initial_balance, current_balance, color, icon, statement_closing_day, payment_due_day, loan_total_amount, loan_interest_rate, loan_installments, loan_start_date, loan_end_date, loan_paid_installments")
         .eq("user_id", userData.user.id)
         .order("created_at", { ascending: true });
 
@@ -243,6 +270,11 @@ const Accounts = () => {
     setCurrentBalance("");
     setStatementClosingDay("");
     setPaymentDueDay("");
+    setLoanTotalAmount("");
+    setLoanInterestRate("");
+    setLoanInstallments("");
+    setLoanStartDate("");
+    setLoanEndDate("");
     setEditingId(null);
     setShowForm(false);
     setMessage("");
@@ -261,6 +293,11 @@ const Accounts = () => {
     setCurrentBalance(String(account.current_balance ?? 0).replace(".", ","));
     setStatementClosingDay(account.statement_closing_day ? String(account.statement_closing_day) : "");
     setPaymentDueDay(account.payment_due_day ? String(account.payment_due_day) : "");
+    setLoanTotalAmount(account.loan_total_amount ? String(account.loan_total_amount).replace(".", ",") : "");
+    setLoanInterestRate(account.loan_interest_rate ? String(account.loan_interest_rate).replace(".", ",") : "");
+    setLoanInstallments(account.loan_installments ? String(account.loan_installments) : "");
+    setLoanStartDate(account.loan_start_date || "");
+    setLoanEndDate(account.loan_end_date || "");
     setShowForm(true);
     setMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -294,6 +331,11 @@ const Accounts = () => {
 
       const parsedClosingDay = type === "credit" ? parseOptionalDay(statementClosingDay, "O dia de fechamento") : null;
       const parsedDueDay = type === "credit" ? parseOptionalDay(paymentDueDay, "O dia de vencimento") : null;
+      const parsedLoanTotal = type === "loan" ? Number(loanTotalAmount.replace(",", ".") || 0) : null;
+      const parsedLoanRate = type === "loan" ? Number(loanInterestRate.replace(",", ".") || 0) : null;
+      const parsedLoanInstallments = type === "loan" ? (loanInstallments ? Number(loanInstallments) : null) : null;
+      const parsedLoanStart = type === "loan" ? (loanStartDate || null) : null;
+      const parsedLoanEnd = type === "loan" ? (loanEndDate || null) : null;
 
       const bank = detectBankLogo(cleanName);
       const payload: any = {
@@ -304,6 +346,11 @@ const Accounts = () => {
         icon: bank?.fileName || type,
         statement_closing_day: parsedClosingDay,
         payment_due_day: parsedDueDay,
+        loan_total_amount: parsedLoanTotal,
+        loan_interest_rate: parsedLoanRate,
+        loan_installments: parsedLoanInstallments,
+        loan_start_date: parsedLoanStart,
+        loan_end_date: parsedLoanEnd,
       };
 
       if (!editingId) {
@@ -424,6 +471,13 @@ const Accounts = () => {
             <p className="text-sm opacity-80 mt-1">{creditAccounts.length} cartão(ões)</p>
           </div>
         )}
+        {loanAccounts.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-white/20">
+            <p className="text-sm opacity-90">Dívida em empréstimos</p>
+            <p className="font-display text-2xl font-bold mt-1">{formatCurrency(totalLoanDebt)}</p>
+            <p className="text-sm opacity-80 mt-1">{loanAccounts.length} empréstimo(s)</p>
+          </div>
+        )}
       </Card>
 
       <div className="flex justify-between items-center">
@@ -494,6 +548,47 @@ const Accounts = () => {
                     <Label>Dia de vencimento da fatura</Label>
                     <Input value={paymentDueDay} onChange={(event) => setPaymentDueDay(event.target.value)} inputMode="numeric" placeholder="Ex: 10" className="mt-1.5" />
                     <p className="text-xs text-muted-foreground mt-1">Exemplo: vencimento todo dia 10.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {type === "loan" && (
+              <div className="md:col-span-4 rounded-2xl border border-border bg-secondary/30 p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="w-8 h-8 rounded-full bg-primary-soft text-primary flex items-center justify-center">
+                    <HandCoins className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Detalhes do empréstimo</p>
+                    <p className="text-xs text-muted-foreground">Registre os dados do contrato para acompanhar o pagamento.</p>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-3 gap-4">
+                  <div>
+                    <Label>Valor total do empréstimo</Label>
+                    <Input value={loanTotalAmount} onChange={(event) => setLoanTotalAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1.5" />
+                    <p className="text-xs text-muted-foreground mt-1">Valor líquido recebido.</p>
+                  </div>
+                  <div>
+                    <Label>Taxa de juros (% a.a.)</Label>
+                    <Input value={loanInterestRate} onChange={(event) => setLoanInterestRate(event.target.value)} inputMode="decimal" placeholder="Ex: 12,5" className="mt-1.5" />
+                    <p className="text-xs text-muted-foreground mt-1">Percentual anual de juros.</p>
+                  </div>
+                  <div>
+                    <Label>Número de parcelas</Label>
+                    <Input value={loanInstallments} onChange={(event) => setLoanInstallments(event.target.value)} inputMode="numeric" placeholder="Ex: 24" className="mt-1.5" />
+                    <p className="text-xs text-muted-foreground mt-1">Total de parcelas do contrato.</p>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4 mt-4">
+                  <div>
+                    <Label>Data de início</Label>
+                    <Input type="date" value={loanStartDate} onChange={(event) => setLoanStartDate(event.target.value)} className="mt-1.5" />
+                  </div>
+                  <div>
+                    <Label>Data de fim (previsão)</Label>
+                    <Input type="date" value={loanEndDate} onChange={(event) => setLoanEndDate(event.target.value)} className="mt-1.5" />
                   </div>
                 </div>
               </div>
