@@ -264,6 +264,7 @@ const Accounts = () => {
   const [loanInstallments, setLoanInstallments] = useState("");
   const [loanStartDate, setLoanStartDate] = useState("");
   const [loanEndDate, setLoanEndDate] = useState("");
+  const [loanInstallmentValues, setLoanInstallmentValues] = useState("");
   const [message, setMessage] = useState("");
   const [reconcileAccount, setReconcileAccount] = useState<AccountRow | null>(null);
   const [historyAccount, setHistoryAccount] = useState<AccountRow | null>(null);
@@ -326,6 +327,7 @@ const Accounts = () => {
     setLoanInstallments("");
     setLoanStartDate("");
     setLoanEndDate("");
+    setLoanInstallmentValues("");
     setEditingId(null);
     setShowForm(false);
     setMessage("");
@@ -349,6 +351,7 @@ const Accounts = () => {
     setLoanInstallments(account.loan_installments ? String(account.loan_installments) : "");
     setLoanStartDate(account.loan_start_date || "");
     setLoanEndDate(account.loan_end_date || "");
+    setLoanInstallmentValues(account.loan_installment_values?.map(v => String(v).replace(".", ",")).join("\n") || "");
     setShowForm(true);
     setMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -387,6 +390,9 @@ const Accounts = () => {
       const parsedLoanInstallments = type === "loan" ? (loanInstallments ? Number(loanInstallments) : null) : null;
       const parsedLoanStart = type === "loan" ? (loanStartDate || null) : null;
       const parsedLoanEnd = type === "loan" ? (loanEndDate || null) : null;
+      const parsedLoanInstallmentValues = type === "loan" && loanInstallmentValues.trim()
+        ? loanInstallmentValues.split(/[\n,;]/).map(v => Number(v.trim().replace(",", "."))).filter(v => !isNaN(v) && v > 0)
+        : null;
 
       const bank = detectBankLogo(cleanName);
       const payload: any = {
@@ -402,6 +408,7 @@ const Accounts = () => {
         loan_installments: parsedLoanInstallments,
         loan_start_date: parsedLoanStart,
         loan_end_date: parsedLoanEnd,
+        loan_installment_values: parsedLoanInstallmentValues,
       };
 
       if (!editingId) {
@@ -517,9 +524,8 @@ const Accounts = () => {
       return;
     }
 
-    const nominalInstallment = payLoanAccount.loan_total_amount && payLoanAccount.loan_installments
-      ? payLoanAccount.loan_total_amount / payLoanAccount.loan_installments
-      : 0;
+    const nextParcel = (payLoanAccount.loan_paid_installments || 0) + 1;
+    const nominalInstallment = getLoanInstallmentValue(payLoanAccount, nextParcel) || 0;
     const discount = nominalInstallment > 0 ? Math.max(0, nominalInstallment - amount) : 0;
 
     setPayLoanSaving(true);
@@ -532,7 +538,7 @@ const Accounts = () => {
         user_id: userData.user.id,
         type: "expense",
         amount: amount,
-        description: payLoanDescription.trim() || `Parcela ${(payLoanAccount.loan_paid_installments || 0) + 1}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}${discount > 0 ? ` (desconto ${formatCurrency(discount)})` : ''}`,
+        description: payLoanDescription.trim() || `Parcela ${nextParcel}/${payLoanAccount.loan_installments || '?'} - ${payLoanAccount.name}${discount > 0 ? ` (desconto ${formatCurrency(discount)})` : ''}`,
         transaction_date: payLoanDate,
         account_id: payLoanAccount.id,
         paid: true,
@@ -544,13 +550,12 @@ const Accounts = () => {
       const { error: updError } = await supabase
         .from("accounts")
         .update({
-          loan_paid_installments: (payLoanAccount.loan_paid_installments || 0) + 1,
+          loan_paid_installments: nextParcel,
         })
         .eq("id", payLoanAccount.id)
         .eq("user_id", userData.user.id);
       if (updError) throw updError;
 
-      const nextParcel = (payLoanAccount.loan_paid_installments || 0) + 1;
       if (discount > 0) {
         toast.success(`Parcela ${nextParcel} paga com ${formatCurrency(discount)} de desconto!`, { duration: 5000 });
       } else {
@@ -701,6 +706,23 @@ const Accounts = () => {
                     <Input type="date" value={loanEndDate} onChange={(event) => setLoanEndDate(event.target.value)} className="mt-1.5" />
                   </div>
                 </div>
+                <div className="mt-4">
+                  <Label>Valores das parcelas (um por linha)</Label>
+                  <textarea
+                    value={loanInstallmentValues}
+                    onChange={(event) => setLoanInstallmentValues(event.target.value)}
+                    placeholder={`63,87\n83,87\n83,87`}
+                    className="mt-1.5 w-full min-h-[80px] rounded-lg border border-input bg-background px-3 py-2 text-sm font-mono"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Digite o valor de cada parcela em ordem, um por linha. Se deixar vazio, o sistema calcula pelo sistema PRICE.
+                  </p>
+                  {loanInstallmentValues.trim() && (
+                    <p className="text-xs text-success mt-1">
+                      {loanInstallmentValues.split(/[\n,;]/).filter(Boolean).length} parcela(s) informada(s)
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {message && <div className="md:col-span-4 rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">{message}</div>}
@@ -755,12 +777,13 @@ const Accounts = () => {
               {(() => {
                 const nextParcel = (payLoanAccount?.loan_paid_installments || 0) + 1;
                 const nominal = payLoanAccount ? getLoanInstallmentValue(payLoanAccount, nextParcel) : null;
+                const isCustom = payLoanAccount?.loan_installment_values && payLoanAccount.loan_installment_values.length >= nextParcel;
                 return (
                   <>
                     Parcela {nextParcel} de {payLoanAccount?.loan_installments || '?'}
                     {nominal !== null && (
                       <span className="block mt-1">
-                        Valor calculado: <strong>{formatCurrency(nominal)}</strong>
+                        Valor {isCustom ? 'do contrato' : 'calculado (PRICE)'}: <strong>{formatCurrency(nominal)}</strong>
                         {payLoanAmount && Number(payLoanAmount.replace(",", ".")) > 0 && (
                           <span className={Number(payLoanAmount.replace(",", ".")) < nominal ? "text-success" : Number(payLoanAmount.replace(",", ".")) > nominal ? "text-destructive" : ""}>
                             {Number(payLoanAmount.replace(",", ".")) < nominal
@@ -781,7 +804,7 @@ const Accounts = () => {
             <div>
               <Label>Valor pago (com desconto)</Label>
               <Input value={payLoanAmount} onChange={(event) => setPayLoanAmount(event.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1" />
-              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o calculado).</p>
+              <p className="text-xs text-muted-foreground mt-1">Se pagou com antecipação, digite o valor real pago (menor que o valor da parcela).</p>
             </div>
             <div>
               <Label>Data do pagamento</Label>
