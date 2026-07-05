@@ -422,7 +422,10 @@ Extraia as informações e retorne APENAS um JSON válido (sem markdown):
 
 Regras:
 - "gastei", "paguei", "comprei" = expense
-- "recebi", "ganhei", "caiu" = income  
+- "recebi", "ganhei", "caiu", "entrou", "depositaram", "transferiram", "vendi", "vendeu", "faturei" = income
+- "reembolso", "estorno" = income
+- "salário", "freelance", "comissão", "bônus", "rendimento", "dividendo", "mesada", "pro labore", "aluguel recebido" = income
+- Quando a descrição sugere recebimento de dinheiro (ex: "pix do João", "freelance site"), marcar como income
 - "ontem" = dia anterior a hoje
 - "semana passada" = 7 dias atrás
 - Se mencionar cartão/crédito sem nome específico, account_name = null
@@ -491,7 +494,7 @@ const dueDate = (invoiceMonthIso, dueDay) => {
 };
 
 const installmentDate = (purchaseDate, i) => iso(addMonths(new Date(`${purchaseDate}T12:00:00`), i));
-const detectType = (text) => /\b(recebi|ganhei|caiu|salario|salário|freelance|pix recebido)\b/.test(normalize(text)) ? "income" : "expense";
+const detectType = (text) => /\b(recebi|ganhei|caiu|entrou|depositaram|depositou|deposito|depósito|rendimento|reembolso|estorno|venda|vendi|vendeu|comissao|comissão|bonus|bônus|dividendo|faturei|faturamento|salario|salário|freelance|pix recebido|pix entrou|pagamento recebido|honorario|honorários|pro\s*labore|mesada|aluguel recebido)\b/.test(normalize(text)) ? "income" : "expense";
 
 const applyAutomationRules = async (userId, description) => {
   const { data: rules, error } = await supabase
@@ -571,7 +574,7 @@ const cleanDescription = (text) => String(text || "")
   .replace(/(?:em\s*)?\d{1,2}\s*vezes/gi, "")
   .replace(/(?:no\s*)?dia\s*\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?/gi, "")
   .replace(/\bcategoria\s+[a-zà-ÿ0-9\s-]+/gi, "")
-  .replace(/\b(gastei|paguei|comprei|compra|recebi|ganhei|de|no|na|em|com|cartao|cartão|credito|crédito|debito|débito|hoje)\b/gi, "")
+  .replace(/\b(gastei|paguei|comprei|compra|recebi|ganhei|entrou|depositaram|depositou|vendi|vendeu|faturei|de|no|na|em|com|cartao|cartão|credito|crédito|debito|débito|hoje)\b/gi, "")
   .replace(/\s+/g, " ")
   .trim();
 
@@ -641,7 +644,7 @@ const clearState = async (telegramUserId) => {
   if (r.error) throw r.error;
 };
 
-const looksLikeNewTransaction = (text) => /\b(gastei|paguei|comprei|compra|recebi|ganhei|caiu)\b/.test(normalize(text));
+const looksLikeNewTransaction = (text) => /\b(gastei|paguei|comprei|compra|recebi|ganhei|caiu|entrou|depositaram|vendi|vendeu|faturei|reembolso|estorno)\b/.test(normalize(text));
 
 const nextQuestion = async (chatId, userId, telegramUserId, payload) => {
   const accounts = await getAccounts(userId);
