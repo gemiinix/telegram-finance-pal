@@ -185,15 +185,15 @@ const AppLayout = () => {
       </div>
 
       <nav className="lg:hidden fixed left-3 right-3 bottom-3 z-40 floating-panel px-2 py-2">
-        <div className="flex min-w-max gap-1.5 justify-around">
+        <div className="flex w-full gap-0.5 justify-around">
           {mobileNavItems.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
-              <item.icon className="w-4 h-4" />
-              <span>{item.label}</span>
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex flex-1 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-[10px] font-semibold transition-all ${isActive ? "bg-primary text-primary-foreground shadow-glow" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+              <item.icon className="w-4 h-4 flex-shrink-0" />
+              <span className="truncate w-full text-center">{item.label}</span>
             </NavLink>
           ))}
           <Sheet>
-            <SheetTrigger className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition-all text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <SheetTrigger className="flex flex-1 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-[10px] font-semibold transition-all text-muted-foreground hover:bg-secondary hover:text-foreground">
               <MoreHorizontal className="w-4 h-4" />
               <span>Mais</span>
             </SheetTrigger>
