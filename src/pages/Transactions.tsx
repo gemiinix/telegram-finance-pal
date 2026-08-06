@@ -215,8 +215,8 @@ const Transactions = () => {
       .from("transactions")
       .select("id, type, amount, description, transaction_date, purchase_date, due_date, source, account_id, category_id, paid, installment_number, installment_total")
       .eq("user_id", userId);
-    if (queryStart) txQuery.gte("transaction_date", queryStart);
-    if (queryEnd) txQuery.lte("transaction_date", queryEnd);
+    if (queryStart) txQuery.gte("purchase_date", queryStart);
+    if (queryEnd) txQuery.lte("purchase_date", queryEnd);
     const transactionsResult = await txQuery
       .order("purchase_date", { ascending: false, nullsFirst: false })
       .order("transaction_date", { ascending: false });
