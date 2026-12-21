@@ -435,6 +435,10 @@ const Transactions = () => {
   };
 
   const deleteTransaction = (transaction: TransactionRow) => {
+    if (transaction.source === "invoice_payment") {
+      toast.info("Desfaça este pagamento pelo histórico da fatura para preservar a conciliação.");
+      return;
+    }
     if ((allocatedByTransaction.get(transaction.id) || 0) > 0) {
       toast.error("Desfaça os pagamentos vinculados à compra antes de excluí-la.");
       return;
