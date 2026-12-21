@@ -52,6 +52,8 @@ type RecurringTransaction = {
   account_id: string | null;
   frequency: Frequency;
   next_due: string;
+  anchor_day: number;
+  anchor_month: number;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -81,9 +83,10 @@ const EMPTY_FORM = {
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
+const brToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+
 function isOverdue(dateStr: string): boolean {
-  const today = new Date().toISOString().slice(0, 10);
-  return dateStr <= today;
+  return dateStr <= brToday();
 }
 
 // Use formatDate from @/lib/date-utils (imported above)
@@ -142,7 +145,7 @@ const Recurrences = () => {
 
     // Match generated occurrences by their stable recurrence ID and scheduled date.
     // A manual expense with the same title/date must not hide a due recurrence.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = brToday();
     const overdueActive = recs.filter((r) => r.active && r.next_due <= today);
     if (overdueActive.length > 0) {
       const overdueIds = overdueActive.map((rec) => rec.id);
@@ -219,6 +222,7 @@ const Recurrences = () => {
       return;
     }
 
+    const [, anchorMonth, anchorDay] = form.next_due.split("-").map(Number);
     const payload = {
       user_id: userData.user.id,
       title: form.title.trim(),
@@ -227,6 +231,8 @@ const Recurrences = () => {
       account_id: form.account_id || null,
       frequency: form.frequency,
       next_due: form.next_due,
+      anchor_day: anchorDay,
+      anchor_month: anchorMonth,
       active: form.active,
       updated_at: new Date().toISOString(),
     };
