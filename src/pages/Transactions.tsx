@@ -19,7 +19,7 @@ import {
 import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock, HandCoins, TrendingDown } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { iso, startOfMonth, endOfMonth, addMonths, addMonthsKeepingDay, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
-import { getInvoiceMonth, getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
+import { getInvoiceMonth, getDueDateFromInvoiceMonth, getInvoicePurchaseAmounts } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
 import { defaultCategories } from "@/lib/default-categories";
 import { logAudit } from "@/lib/audit-logger";
@@ -37,6 +37,8 @@ type AccountRow = {
 };
 
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
+
+type InvoiceAllocationRow = { transaction_id: string; amount: number };
 
 type TransactionRow = {
   id: string;
@@ -81,6 +83,7 @@ const fieldClass = "mt-1.5 h-11 w-full rounded-xl border border-input bg-backgro
 
 const Transactions = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [invoiceAllocations, setInvoiceAllocations] = useState<InvoiceAllocationRow[]>([]);
   const [loanPaymentRows, setLoanPaymentRows] = useState<LoanPaymentRow[]>([]);
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -108,6 +111,13 @@ const Transactions = () => {
 
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const accountById = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
+  const allocatedByTransaction = useMemo(() => {
+    const totals = new Map<string, number>();
+    invoiceAllocations.forEach((allocation) => {
+      totals.set(allocation.transaction_id, (totals.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0));
+    });
+    return totals;
+  }, [invoiceAllocations]);
   const selectedAccount = accountId ? accountById.get(accountId) : null;
   const canInstallment = txType === "expense" && selectedAccount?.type === "credit" && !editingId;
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === txType || category.type === "both"), [categories, txType]);
@@ -145,12 +155,24 @@ const Transactions = () => {
     return combined;
   }, [transactions, loanPaymentRows, startDate, endDate, q, filter]);
 
-  const pendingTotal = useMemo(() => filteredTransactions.filter((t) => !isLoanPaymentRow(t) && t.type === "expense" && !t.paid).reduce((sum, t) => sum + Number((t as TransactionRow).amount || 0), 0), [filteredTransactions]);
+  const pendingTotal = useMemo(() => filteredTransactions
+    .filter((row): row is TransactionRow => !isLoanPaymentRow(row) && row.type === "expense")
+    .reduce((sum, transaction) => sum + getInvoicePurchaseAmounts(
+      Number(transaction.amount || 0),
+      allocatedByTransaction.get(transaction.id) || 0,
+      Boolean(transaction.paid),
+    ).remainingAmount, 0), [filteredTransactions, allocatedByTransaction]);
   const paidTotal = useMemo(() => {
-    const txPaid = filteredTransactions.filter((t) => !isLoanPaymentRow(t) && t.type === "expense" && t.paid).reduce((sum, t) => sum + Number((t as TransactionRow).amount || 0), 0);
-    const loanPaid = filteredTransactions.filter(isLoanPaymentRow).reduce((sum, t) => sum + t.paid_amount, 0);
+    const txPaid = filteredTransactions
+      .filter((row): row is TransactionRow => !isLoanPaymentRow(row) && row.type === "expense")
+      .reduce((sum, transaction) => sum + getInvoicePurchaseAmounts(
+        Number(transaction.amount || 0),
+        allocatedByTransaction.get(transaction.id) || 0,
+        Boolean(transaction.paid),
+      ).paidAmount, 0);
+    const loanPaid = filteredTransactions.filter(isLoanPaymentRow).reduce((sum, row) => sum + row.paid_amount, 0);
     return txPaid + loanPaid;
-  }, [filteredTransactions]);
+  }, [filteredTransactions, allocatedByTransaction]);
 
   const setPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
@@ -217,11 +239,14 @@ const Transactions = () => {
       .eq("user_id", userId);
     if (queryStart) txQuery.gte("purchase_date", queryStart);
     if (queryEnd) txQuery.lte("purchase_date", queryEnd);
-    const transactionsResult = await txQuery
-      .order("purchase_date", { ascending: false, nullsFirst: false })
-      .order("transaction_date", { ascending: false });
+    const [transactionsResult, allocationsResult] = await Promise.all([
+      txQuery.order("purchase_date", { ascending: false, nullsFirst: false }).order("transaction_date", { ascending: false }),
+      supabase.from("invoice_payment_allocations").select("transaction_id, amount").eq("user_id", userId),
+    ]);
     if (transactionsResult.error) setMessage(transactionsResult.error.message);
+    if (allocationsResult.error) setMessage(allocationsResult.error.message);
     setTransactions((transactionsResult.data || []) as TransactionRow[]);
+    setInvoiceAllocations((allocationsResult.data || []) as InvoiceAllocationRow[]);
     setLoading(false);
   };
 
@@ -258,6 +283,10 @@ const Transactions = () => {
 
   const startEdit = (transaction: TransactionRow) => {
     if (transaction.type === "transfer") return setMessage("Transferências ainda não podem ser editadas nesta tela.");
+    if ((allocatedByTransaction.get(transaction.id) || 0) > 0) {
+      toast.error("Desfaça os pagamentos vinculados à compra antes de editá-la.");
+      return;
+    }
     setEditingId(transaction.id);
     setTxType(transaction.type);
     setDescription(transaction.description);
@@ -298,8 +327,14 @@ const Transactions = () => {
         purchase_date: date,
         due_date: txType === "expense" ? singleDueDate : null,
         invoice_month: singleInvoiceMonth,
-        paid: txType === "income" ? true : paid,
-        paid_at: txType === "income" || paid ? new Date().toISOString() : null,
+        paid: txType === "income" ? true : account?.type === "credit"
+          ? Boolean(editingId ? transactions.find((transaction) => transaction.id === editingId)?.paid : false)
+          : paid,
+        paid_at: txType === "income" || (account?.type !== "credit" && paid)
+          ? new Date().toISOString()
+          : account?.type === "credit" && editingId
+            ? transactions.find((transaction) => transaction.id === editingId)?.paid_at ?? null
+            : null,
         source: "manual",
       };
 
@@ -374,6 +409,10 @@ const Transactions = () => {
   };
 
   const togglePaid = async (transaction: TransactionRow) => {
+    if (transaction.type === "expense" && accountById.get(transaction.account_id || "")?.type === "credit") {
+      toast.info("Compras no cartão devem ser quitadas na tela de Faturas para manter o histórico e o saldo corretos.");
+      return;
+    }
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente.");
@@ -395,6 +434,10 @@ const Transactions = () => {
   };
 
   const deleteTransaction = (transaction: TransactionRow) => {
+    if ((allocatedByTransaction.get(transaction.id) || 0) > 0) {
+      toast.error("Desfaça os pagamentos vinculados à compra antes de excluí-la.");
+      return;
+    }
     setMessage("");
     setDeleteTransaction(transaction);
   };
