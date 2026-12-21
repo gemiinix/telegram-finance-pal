@@ -169,7 +169,7 @@ describe("targeted financial query indexes", () => {
 
 
 describe("atomic recurring transaction generation SQL contract", () => {
-  const recurringSql = recurringGenerationMigration.replace(/\\s+/g, " ").toLowerCase();
+  const recurringSql = recurringGenerationMigration.replace(/\s+/g, " ").toLowerCase();
 
   it("stores a stable recurrence and occurrence date on generated transactions", () => {
     expect(recurringSql).toContain("add column if not exists recurring_transaction_id uuid");
@@ -203,7 +203,7 @@ describe("atomic recurring transaction generation SQL contract", () => {
 
 
 describe("recurring transaction reference hardening", () => {
-  const hardenedSql = hardenedRecurringReferenceMigration.replace(/\\s+/g, " ").toLowerCase();
+  const hardenedSql = hardenedRecurringReferenceMigration.replace(/\s+/g, " ").toLowerCase();
 
   it("keeps the occurrence index useful for the recurrence foreign key and due lookup", () => {
     expect(hardenedSql).toContain(
