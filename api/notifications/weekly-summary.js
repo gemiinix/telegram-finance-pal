@@ -44,7 +44,7 @@ const shouldSendToday = (setting, now) => {
   return dayMatches && hourMatches;
 };
 
-const buildSummaryMessage = ({ start, end, transactions, categories, allocations = [] }) => {
+export const buildSummaryMessage = ({ start, end, transactions, categories, allocations = [] }) => {
   const categoryById = new Map((categories || []).map((category) => [category.id, category]));
   const allocatedByTransaction = new Map();
   allocations.forEach((allocation) => {
