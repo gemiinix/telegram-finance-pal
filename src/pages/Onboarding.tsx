@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,49 @@ const Onboarding = () => {
   const [initialBalance, setInitialBalance] = useState("");
   const [botUsername, setBotUsername] = useState("");
   const [botToken, setBotToken] = useState("");
+  const [telegramAlreadyLinked, setTelegramAlreadyLinked] = useState(false);
+  const [loadingExistingData, setLoadingExistingData] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const loadExistingData = async () => {
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getUser();
+        if (sessionError) throw sessionError;
+
+        const user = sessionData.user;
+        if (!user) {
+          navigate("/login", { replace: true });
+          return;
+        }
+
+        const [{ data: profile, error: profileError }, { data: telegramLink, error: telegramError }] = await Promise.all([
+          supabase.from("profiles").select("full_name, currency").eq("id", user.id).maybeSingle(),
+          supabase
+            .from("telegram_links")
+            .select("id")
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .not("telegram_user_id", "is", null)
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        if (profileError) throw profileError;
+        if (telegramError) throw telegramError;
+
+        setName(profile?.full_name || user.user_metadata?.full_name || "");
+        setCurrency(profile?.currency || "BRL");
+        setTelegramAlreadyLinked(Boolean(telegramLink));
+      } catch (error: any) {
+        toast.error(error?.message || "Não foi possível carregar seus dados.");
+      } finally {
+        setLoadingExistingData(false);
+      }
+    };
+
+    loadExistingData();
+  }, [navigate]);
 
   const saveOnboarding = async () => {
     setSaving(true);
@@ -50,6 +92,7 @@ const Onboarding = () => {
         full_name: fullName,
         email: user.email,
         currency,
+        onboarding_completed: true,
         updated_at: new Date().toISOString(),
       });
 
@@ -122,6 +165,9 @@ const Onboarding = () => {
   return (
     <div className="min-h-screen gradient-hero flex items-center justify-center p-6">
       <div className="w-full max-w-2xl bg-card rounded-3xl shadow-elevated border border-border p-8 animate-fade-in">
+        {loadingExistingData && (
+          <p className="text-sm text-muted-foreground mb-4">Carregando seus dados preservados...</p>
+        )}
         <div className="flex items-center gap-2 mb-8">
           {steps.map((_, i) => (
             <div key={i} className={`h-1.5 flex-1 rounded-full transition-all ${i <= step ? "bg-primary" : "bg-secondary"}`} />
@@ -185,6 +231,17 @@ const Onboarding = () => {
           )}
           {step === 3 && (
             <div className="space-y-4">
+              {telegramAlreadyLinked ? (
+                <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20">
+                  <p className="text-sm text-telegram font-semibold flex items-center gap-2">
+                    <Check className="w-4 h-4" /> Telegram já conectado
+                  </p>
+                  <p className="text-sm text-foreground/80 mt-2">
+                    Seu vínculo atual com o Telegram foi preservado e continuará funcionando. Não é necessário conectar novamente.
+                  </p>
+                </div>
+              ) : (
+              <>
               <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20">
                 <p className="text-sm text-telegram font-medium mb-2 flex items-center gap-2"><Send className="w-4 h-4" /> Como conectar</p>
                 <ol className="text-sm text-foreground/80 space-y-1 ml-5 list-decimal">
@@ -202,6 +259,8 @@ const Onboarding = () => {
                 <Input value={botUsername} onChange={(e) => setBotUsername(e.target.value)} placeholder="@seubot" className="mt-1.5" />
               </div>
               <p className="text-xs text-muted-foreground">Você pode deixar em branco agora e configurar depois em Assistente Telegram.</p>
+              </>
+              )}
             </div>
           )}
         </div>
@@ -209,7 +268,7 @@ const Onboarding = () => {
         <div className="flex items-center justify-between mt-8 pt-6 border-t border-border">
           <button onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0 || saving}
             className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-40">Voltar</button>
-          <Button onClick={next} disabled={saving} className="gradient-primary text-primary-foreground shadow-glow">
+          <Button onClick={next} disabled={saving || loadingExistingData} className="gradient-primary text-primary-foreground shadow-glow">
             {saving ? "Salvando..." : step === steps.length - 1 ? "Concluir" : "Continuar"}
           </Button>
         </div>
