@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import partialInvoicePaymentMigration from "../../supabase/migrations/20261221153038_partial_invoice_payment_ledger.sql?raw";
+
+// Static SQL contract checks keep critical safeguards visible in CI.
+// They complement, but do not replace, database-backed integration tests.
+const sql = partialInvoicePaymentMigration.replace(/\s+/g, " ").toLowerCase();
+
+describe("partial invoice payment SQL contract", () => {
+  it("binds payment operations to the authenticated owner", () => {
+    expect(sql).toContain("if auth.uid() is null or p_user_id is distinct from auth.uid()");
+    expect(sql).toContain("where ip.id = p_payment_id and ip.user_id = p_user_id for update");
+  });
+
+  it("rejects invalid and over-balance payment amounts", () => {
+    expect(sql).toContain("p_amount is null or p_amount <= 0 or p_amount <> round(p_amount, 2)");
+    expect(sql).toContain("if p_amount > v_pending_total then");
+  });
+
+  it("requires the complete purchase set for one card invoice", () => {
+    expect(sql).toContain("-- the selected ids must be the complete set of purchases in this card/month.");
+    expect(sql).toContain("if v_expected_count <> cardinality(p_transaction_ids)");
+  });
+
+  it("records invoice settlement as a transfer between owned accounts", () => {
+    expect(sql).toContain("'invoice_payment'");
+    expect(sql).toContain("account_id, transfer_account_id, category_id");
+    expect(sql).toContain("p_payment_account_id, v_card_account_id, p_category_id");
+  });
+
+  it("allocates oldest outstanding purchases first", () => {
+    expect(sql).toContain(
+      "order by coalesce(t.purchase_date, t.transaction_date), t.transaction_date, t.installment_number nulls first, t.id",
+    );
+    expect(sql).toContain("v_allocation := least(v_remaining, v_available)");
+  });
+
+  it("prevents an allocation from exceeding its purchase or payment", () => {
+    expect(sql).toContain("v_purchase_allocated + new.amount > v_purchase.amount");
+    expect(sql).toContain("v_payment_allocated + new.amount > v_payment.amount");
+    expect(sql).toContain("new.amount <= 0 or new.amount <> round(new.amount, 2)");
+  });
+
+  it("derives purchase settlement status from the allocation ledger", () => {
+    expect(sql).toContain("set paid = (v_allocated >= v_amount)");
+    expect(sql).toContain("where alloc.transaction_id = t.id");
+  });
+
+  it("calculates card liability from each purchase's unpaid remainder", () => {
+    expect(sql).toContain("sum(greatest(coalesce(t.amount, 0) - coalesce((");
+    expect(sql).toContain("from public.invoice_payment_allocations alloc");
+  });
+
+  it("reverses only the selected owner's linked invoice-payment transfer", () => {
+    expect(sql).toContain(
+      "delete from public.transactions t where t.id = v_payment_transaction_id and t.user_id = p_user_id and t.type = 'transfer' and t.source = 'invoice_payment'",
+    );
+    expect(sql).toContain("if not found then raise exception 'lançamento bancário do pagamento não encontrado'");
+  });
+
+  it("keeps payment history tables protected by owner-scoped RLS", () => {
+    expect(sql).toContain("alter table public.invoice_payments enable row level security");
+    expect(sql).toContain("alter table public.invoice_payment_allocations enable row level security");
+    expect(sql).toContain("using ((select auth.uid()) = user_id)");
+    expect(sql).toContain("with check ((select auth.uid()) = user_id)");
+  });
+
+  it("grants the payment RPCs only to authenticated sessions", () => {
+    expect(sql).toContain(
+      "revoke all on function public.pay_invoice(uuid, uuid[], uuid, numeric, date, text, uuid, date) from public, anon, authenticated",
+    );
+    expect(sql).toContain(
+      "grant execute on function public.pay_invoice(uuid, uuid[], uuid, numeric, date, text, uuid, date) to authenticated",
+    );
+    expect(sql).toContain(
+      "revoke all on function public.undo_invoice_payment(uuid, uuid) from public, anon, authenticated",
+    );
+    expect(sql).toContain(
+      "grant execute on function public.undo_invoice_payment(uuid, uuid) to authenticated",
+    );
+  });
+});
