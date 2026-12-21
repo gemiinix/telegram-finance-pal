@@ -8,17 +8,22 @@ const cronSecret = process.env.CRON_SECRET;
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null;
 
 const brNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-const iso = (date) => date.toISOString().slice(0, 10);
+const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const formatDate = (value) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
 import { money as formatMoney } from "../lib/format.js";
 
-const getWeekRange = (now = brNow()) => {
-  const day = now.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  const start = new Date(now);
-  start.setDate(now.getDate() + diffToMonday);
+// The weekly message is a retrospective: always report the last fully completed
+// Monday-to-Sunday period, regardless of which weekday the user selects.
+export const getWeekRange = (now = brNow()) => {
+  const currentMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  const daysSinceMonday = (currentMonday.getDay() + 6) % 7;
+  currentMonday.setDate(currentMonday.getDate() - daysSinceMonday);
+
+  const start = new Date(currentMonday);
+  start.setDate(start.getDate() - 7);
   const end = new Date(start);
-  end.setDate(start.getDate() + 6);
+  end.setDate(end.getDate() + 6);
+
   return { start: iso(start), end: iso(end) };
 };
 
@@ -38,11 +43,10 @@ const weekdayLabel = (day) => {
   return labels[Number(day) || 0] || "segunda";
 };
 
-const shouldSendToday = (setting, now) => {
-  const dayMatches = Number(setting.weekly_summary_day ?? 1) === now.getDay();
-  const hourMatches = Number(setting.weekly_summary_hour ?? 9) === now.getHours();
-  return dayMatches && hourMatches;
-};
+// Vercel Hobby invokes this endpoint once daily at 12:00 UTC (09:00 in
+// America/Sao_Paulo). Only the selected weekday is configurable on this plan.
+export const shouldSendOnConfiguredDay = (setting, now) =>
+  Number(setting.weekly_summary_day ?? 1) === now.getDay();
 
 export const buildSummaryMessage = ({ start, end, transactions, categories, allocations = [] }) => {
   const categoryById = new Map((categories || []).map((category) => [category.id, category]));
@@ -120,7 +124,7 @@ export default async function handler(req, res) {
 
     if (settingsError) throw settingsError;
 
-    const enabledSettings = (settings || []).filter((setting) => force || shouldSendToday(setting, now));
+    const enabledSettings = (settings || []).filter((setting) => force || shouldSendOnConfiguredDay(setting, now));
     if (enabledSettings.length === 0) {
       return res.status(200).json({
         ok: true,
