@@ -38,7 +38,8 @@ export const isValidInvoicePaymentAmount = (enteredAmount: number, pendingAmount
 
   const enteredCents = Math.round(enteredAmount * 100);
   const pendingCents = Math.round(pendingAmount * 100);
-  return enteredCents > 0 && enteredCents <= pendingCents;
+  const hasCentPrecision = Math.abs(enteredAmount - enteredCents / 100) < 0.00000001;
+  return hasCentPrecision && enteredCents > 0 && enteredCents <= pendingCents;
 };
 
 /**
