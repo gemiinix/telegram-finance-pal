@@ -3,6 +3,7 @@ import partialInvoicePaymentMigration from "../../supabase/migrations/2026122115
 import allocationLockPermissionsMigration from "../../supabase/migrations/20261221174903_fix_invoice_payment_allocation_lock_permissions.sql?raw";
 import partialInvoiceUndoPermissionsMigration from "../../supabase/migrations/20261221175037_fix_partial_invoice_payment_undo_permissions.sql?raw";
 import privateInvoiceUndoHelperMigration from "../../supabase/migrations/20261221175156_move_invoice_payment_undo_to_private_helper.sql?raw";
+import targetedFinancialIndexesMigration from "../../supabase/migrations/20261221180931_add_targeted_financial_query_indexes.sql?raw";
 
 // Static SQL contract checks keep critical safeguards visible in CI.
 // They complement, but do not replace, database-backed integration tests.
@@ -134,6 +135,32 @@ describe("partial invoice payment privilege fixes", () => {
     );
     expect(privateUndoSql).toContain(
       "revoke all on function public.undo_invoice_payment(uuid, uuid) from public, anon, authenticated, service_role",
+    );
+  });
+});
+
+
+describe("targeted financial query indexes", () => {
+  const sql = targetedFinancialIndexesMigration.replace(/\\s+/g, " ").toLowerCase();
+
+  it("indexes owner-scoped account and category lists in their display order", () => {
+    expect(sql).toContain(
+      "create index if not exists accounts_user_created_idx on public.accounts (user_id, created_at)",
+    );
+    expect(sql).toContain(
+      "create index if not exists categories_user_name_idx on public.categories (user_id, name)",
+    );
+  });
+
+  it("indexes owner-scoped transaction history by descending transaction date", () => {
+    expect(sql).toContain(
+      "create index if not exists transactions_user_date_idx on public.transactions (user_id, transaction_date desc)",
+    );
+  });
+
+  it("indexes invoice allocations by owner and purchase for dashboard and invoice joins", () => {
+    expect(sql).toContain(
+      "create index if not exists invoice_payment_allocations_user_transaction_idx on public.invoice_payment_allocations (user_id, transaction_id)",
     );
   });
 });
