@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildInvoiceItems } from "../../api/notifications/reminders.js";
-import { buildSummaryMessage } from "../../api/notifications/weekly-summary.js";
+import { buildSummaryMessage, getWeekRange, shouldSendOnConfiguredDay } from "../../api/notifications/weekly-summary.js";
 import { money } from "../../api/lib/format.js";
 
 describe("Telegram invoice due reminders", () => {
@@ -105,5 +105,28 @@ describe("Telegram weekly summary partial payment totals", () => {
     expect(message).toContain(`Despesas pendentes: ${money(85)}`);
     expect(message).toContain(`Total de despesas: ${money(160)}`);
     expect(message).toContain(`Resultado: ${money(125)}`);
+  });
+});
+
+
+describe("Telegram weekly summary schedule", () => {
+  it("uses the last completed Monday-to-Sunday week when sent on Monday", () => {
+    expect(getWeekRange(new Date(2026, 11, 21, 9, 0, 0))).toEqual({
+      start: "2026-12-14",
+      end: "2026-12-20",
+    });
+  });
+
+  it("keeps the same completed week when the selected delivery day is later", () => {
+    expect(getWeekRange(new Date(2026, 11, 24, 9, 0, 0))).toEqual({
+      start: "2026-12-14",
+      end: "2026-12-20",
+    });
+  });
+
+  it("honors the selected weekday and ignores legacy hour values unsupported by Hobby scheduling", () => {
+    const mondayAtNine = new Date(2026, 11, 21, 9, 0, 0);
+    expect(shouldSendOnConfiguredDay({ weekly_summary_day: 1, weekly_summary_hour: 18 }, mondayAtNine)).toBe(true);
+    expect(shouldSendOnConfiguredDay({ weekly_summary_day: 2, weekly_summary_hour: 9 }, mondayAtNine)).toBe(false);
   });
 });
