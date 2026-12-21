@@ -337,11 +337,27 @@ const Invoices = () => {
           const displayName = detectBankLogo(invoice.account.name)?.label || invoice.account.name;
           const isSaving = savingId === invoice.key;
           return <Card key={invoice.key} className="p-5 shadow-soft border-border overflow-hidden">
-            <div className="flex items-start justify-between gap-3 mb-4"><div className="flex items-center gap-3 min-w-0"><InvoiceLogo account={invoice.account} /><div className="min-w-0"><p className="font-display font-bold truncate">{displayName}</p><p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p></div></div><Badge variant="outline" className={invoice.paid ? "border-success text-success" : "border-warning text-warning"}>{invoice.paid ? "Paga" : "Pendente"}</Badge></div>
+            <div className="flex items-start justify-between gap-3 mb-4"><div className="flex items-center gap-3 min-w-0"><InvoiceLogo account={invoice.account} /><div className="min-w-0"><p className="font-display font-bold truncate">{displayName}</p><p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p></div></div><Badge variant="outline" className={invoice.paid ? "border-success text-success" : invoice.paidTotal > 0 ? "border-primary text-primary" : "border-warning text-warning"}>{invoice.paid ? "Paga" : invoice.paidTotal > 0 ? "Parcial" : "Pendente"}</Badge></div>
             <div className="grid grid-cols-3 gap-3 mb-4"><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Total</p><p className="font-bold">{formatCurrency(invoice.total)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pago</p><p className="font-bold text-success">{formatCurrency(invoice.paidTotal)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div></div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground mb-4"><div className="flex items-center gap-2"><CalendarDays className="w-4 h-4" /><span>Vencimento: {formatDate(invoice.dueDate)}</span></div><button type="button" onClick={() => toggleExpanded(invoice.key)} className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-foreground"><ListChecks className="w-3.5 h-3.5" />{isExpanded ? "Ocultar compras" : `Ver compras (${invoice.transactions.length})`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} /></button></div>
-            <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-80 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}><div className="space-y-2 max-h-72 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2">{invoice.transactions.map((transaction) => <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm gap-3"><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p></div><div className="text-right flex-shrink-0"><p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</span></div></div>)}</div></div>
-            {!invoice.paid ? <Button type="button" disabled={Boolean(savingId)} onClick={() => openPaymentModal(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow"><CheckCircle2 className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Marcar fatura como paga"}</Button> : <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => undoPayment(invoice)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento"}</Button>}
+            <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-80 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}><div className="space-y-2 max-h-72 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2">{invoice.transactions.map((transaction) => <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm gap-3"><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p></div><div className="text-right flex-shrink-0"><p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${transaction.paid ? "bg-success/10 text-success" : transaction.paid_amount > 0 ? "bg-primary/10 text-primary" : "bg-warning/10 text-warning"}`}>{transaction.paid ? "Pago" : transaction.paid_amount > 0 ? `Parcial · pago ${formatCurrency(transaction.paid_amount)} · falta ${formatCurrency(transaction.remaining_amount)}` : "Pendente"}</span></div></div>)}</div></div>
+            {invoice.payments.length > 0 && <div className="rounded-xl border border-border p-3 mb-4 space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Histórico de pagamentos</p>
+              {invoice.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium">{formatDate(payment.payment_date)} · {formatCurrency(Number(payment.amount))}</p>
+                  <p className="text-xs text-muted-foreground truncate">{payment.allocations.length} {payment.allocations.length === 1 ? "compra contemplada" : "compras contempladas"} · {payment.description}</p>
+                </div>
+                <Button type="button" size="sm" variant="ghost" disabled={Boolean(savingId)} onClick={() => undoPayment(invoice, payment.id)} className="shrink-0">
+                  <RotateCcw className="w-3.5 h-3.5 mr-1" /> Desfazer
+                </Button>
+              </div>)}
+            </div>}
+            {!invoice.paid
+              ? <Button type="button" disabled={Boolean(savingId)} onClick={() => openPaymentModal(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow"><Wallet className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Registrar pagamento"}</Button>
+              : invoice.payments.length === 0
+                ? <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => undoPayment(invoice)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento antigo"}</Button>
+                : null}
           </Card>;
         })}
       </div>
@@ -393,17 +409,18 @@ const Invoices = () => {
             </div>
 
             <div>
-              <Label className="text-sm font-medium">Valor para quitação integral (R$)</Label>
+              <Label className="text-sm font-medium">Valor do pagamento (R$)</Label>
               <Input
                 type="number"
                 step="0.01"
                 min="0.01"
+                max={paymentInvoice?.pendingTotal ?? 0}
                 value={paymentAmount}
-                readOnly
+                onChange={(e) => setPaymentAmount(e.target.value)}
                 className="mt-1.5"
               />
               <p className="text-xs text-muted-foreground mt-1.5">
-                No momento, somente a quitação integral é permitida. O pagamento parcial será habilitado quando houver controle do saldo restante e histórico de alocações.
+                Saldo pendente: {formatCurrency(paymentInvoice?.pendingTotal ?? 0)}. O valor será distribuído automaticamente entre as compras mais antigas; o restante continuará em aberto.
               </p>
             </div>
 
@@ -429,12 +446,12 @@ const Invoices = () => {
             </Button>
             <Button
               type="button"
-              disabled={!paymentAccountId || paymentProcessing || !matchesInvoicePendingAmount(Number(paymentAmount), paymentInvoice?.pendingTotal ?? 0)}
+              disabled={!paymentAccountId || paymentProcessing || !isValidInvoicePaymentAmount(Number(paymentAmount), paymentInvoice?.pendingTotal ?? 0)}
               onClick={confirmPayment}
               className="gradient-primary text-primary-foreground shadow-glow"
             >
               <CheckCircle2 className="w-4 h-4 mr-2" />
-              {paymentProcessing ? "Processando..." : "Confirmar pagamento"}
+              {paymentProcessing ? "Processando..." : "Registrar pagamento"}
             </Button>
           </DialogFooter>
         </DialogContent>
