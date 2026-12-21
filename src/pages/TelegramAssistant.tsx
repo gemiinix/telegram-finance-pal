@@ -72,6 +72,7 @@ const TelegramAssistant = () => {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [testingNotification, setTestingNotification] = useState<string | null>(null);
+  const [configuringWebhook, setConfiguringWebhook] = useState(false);
   const [testMsg, setTestMsg] = useState("");
   const [testResult, setTestResult] = useState<ReturnType<typeof interpret> | null>(null);
 
@@ -171,6 +172,33 @@ const TelegramAssistant = () => {
     setTestResult(interpret(testMsg));
   };
 
+  const configureWebhook = async () => {
+    setConfiguringWebhook(true);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session?.access_token) throw new Error("Sua sessão expirou. Entre novamente.");
+
+      const response = await fetch("/api/telegram/setup-webhook", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.ok === false) {
+        throw new Error(payload?.error || "Não foi possível configurar o webhook.");
+      }
+
+      toast.success(`Webhook configurado para ${payload.bot_username ? `@${payload.bot_username}` : "seu bot"}!`);
+      if (payload.last_error_message) {
+        toast.warning(`Telegram reportou um erro anterior: ${payload.last_error_message}`);
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Não foi possível configurar o webhook."));
+    } finally {
+      setConfiguringWebhook(false);
+    }
+  };
+
   const runNotificationTest = async (type: "reminders" | "weekly-summary") => {
     if (!connected) {
       toast.warning("Conecte o Telegram antes de testar as notificações.");
@@ -237,8 +265,8 @@ const TelegramAssistant = () => {
               </div>
             </div>
           )}
-          <div><Label className="text-xs">URL do webhook</Label><div className="flex gap-2 mt-1.5"><Input value={webhookUrl} readOnly className="font-mono text-xs" /><Button variant="outline" size="icon" onClick={() => copy(webhookUrl, "Webhook copiado!")}><Copy className="w-4 h-4" /></Button></div><p className="text-xs text-muted-foreground mt-1">Use esta URL para configurar o webhook do bot no Telegram.</p></div>
-          <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20 text-sm"><p className="font-semibold text-telegram mb-2 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Como ativar</p><ol className="space-y-1 ml-5 list-decimal text-foreground/80"><li>Crie o bot no <strong>@BotFather</strong> e copie o token.</li><li>Adicione as variáveis de ambiente na Vercel.</li><li>Configure o webhook usando a URL acima.</li><li>Abra o bot e envie o comando de vínculo gerado pelo sistema.</li></ol></div>
+          <div><Label className="text-xs">URL do webhook</Label><div className="flex gap-2 mt-1.5"><Input value={webhookUrl} readOnly className="font-mono text-xs" /><Button variant="outline" size="icon" onClick={() => copy(webhookUrl, "Webhook copiado!")}><Copy className="w-4 h-4" /></Button></div><p className="text-xs text-muted-foreground mt-1">O endereço de produção do webhook.</p><Button className="w-full mt-3 gradient-telegram text-telegram-foreground" onClick={configureWebhook} disabled={configuringWebhook}><Zap className="w-4 h-4 mr-2" />{configuringWebhook ? "Configurando webhook..." : "Configurar webhook automaticamente"}</Button><p className="text-xs text-muted-foreground mt-2">O servidor utiliza os segredos já salvos no Vercel. Você não precisa copiar token ou segredo.</p></div>
+          <div className="p-4 rounded-xl bg-telegram-soft border border-telegram/20 text-sm"><p className="font-semibold text-telegram mb-2 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Como ativar</p><ol className="space-y-1 ml-5 list-decimal text-foreground/80"><li>As variáveis do bot e os segredos ficam cadastrados no Vercel.</li><li>Toque em <strong>Configurar webhook automaticamente</strong>.</li><li>Abra o bot no Telegram e envie o comando de vínculo gerado pelo sistema.</li></ol></div>
         </Card>
 
         <Card className="p-6 shadow-soft border-border">
