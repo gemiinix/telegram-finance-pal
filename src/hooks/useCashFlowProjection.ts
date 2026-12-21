@@ -244,12 +244,12 @@ export function useCashFlowProjection(): CashFlowProjection {
             error: null,
           });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (!cancelled) {
           setData((prev) => ({
             ...prev,
             loading: false,
-            error: err?.message || "Erro ao calcular projeção",
+            error: err instanceof Error && err.message ? err.message : "Erro ao calcular projeção",
           }));
         }
       }
