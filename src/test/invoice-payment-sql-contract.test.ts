@@ -141,7 +141,7 @@ describe("partial invoice payment privilege fixes", () => {
 
 
 describe("targeted financial query indexes", () => {
-  const sql = targetedFinancialIndexesMigration.replace(/\\s+/g, " ").toLowerCase();
+  const sql = targetedFinancialIndexesMigration.replace(/\s+/g, " ").toLowerCase();
 
   it("indexes owner-scoped account and category lists in their display order", () => {
     expect(sql).toContain(
