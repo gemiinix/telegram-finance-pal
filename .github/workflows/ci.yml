@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Repair npm lock using the public registry
+        run: npm install --package-lock-only --registry=https://registry.npmjs.org/ --omit-lockfile-registry-resolved=true --no-audit --no-fund
+
+      - name: Install locked dependencies
+        run: npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+
+      - name: Lint changed application files
+        run: npx eslint api/telegram/webhook.js api/notifications/reminders.js api/notifications/weekly-summary.js api/notifications/test.js src/pages/TelegramAssistant.tsx
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Upload synchronized npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: synchronized-package-lock
+          path: package-lock.json
+          if-no-files-found: error

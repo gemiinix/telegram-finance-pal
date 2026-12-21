@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-const cronSecret = process.env.CRON_SECRET || process.env.NOTIFICATIONS_CRON_SECRET;
+const cronSecret = process.env.CRON_SECRET;
 
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null;
 
@@ -84,12 +84,11 @@ export default async function handler(req, res) {
     return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
   }
 
-  if (cronSecret) {
-    const authHeader = req.headers.authorization || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : req.query?.secret;
-    if (token !== cronSecret) {
-      return res.status(401).json({ ok: false, error: "Unauthorized" });
-    }
+  if (!cronSecret) {
+    return res.status(500).json({ ok: false, error: "CRON_SECRET is not configured" });
+  }
+  if (req.headers.authorization !== `Bearer ${cronSecret}`) {
+    return res.status(401).json({ ok: false, error: "Unauthorized" });
   }
 
   try {

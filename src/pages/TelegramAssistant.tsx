@@ -60,6 +60,8 @@ type TelegramLink = {
   linked_at: string | null;
 };
 
+const getErrorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+
 const generateCode = () => {
   const random = Math.random().toString(36).slice(2, 8).toUpperCase();
   return `FIN-${random}`;
@@ -71,7 +73,7 @@ const TelegramAssistant = () => {
   const [creating, setCreating] = useState(false);
   const [testingNotification, setTestingNotification] = useState<string | null>(null);
   const [testMsg, setTestMsg] = useState("");
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testResult, setTestResult] = useState<ReturnType<typeof interpret> | null>(null);
 
   const connected = Boolean(link?.is_active && link?.telegram_user_id);
   const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || "seu_bot";
@@ -123,8 +125,8 @@ const TelegramAssistant = () => {
       if (error) throw error;
       setLink(data as TelegramLink);
       toast.success("Código gerado com sucesso!");
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível gerar o código.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Não foi possível gerar o código."));
     } finally {
       setCreating(false);
     }
@@ -152,8 +154,8 @@ const TelegramAssistant = () => {
         await createLinkCode();
       }
       toast.success("Novo código gerado.");
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível gerar novo código.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Não foi possível gerar novo código."));
     } finally {
       setCreating(false);
     }
@@ -177,14 +179,24 @@ const TelegramAssistant = () => {
 
     setTestingNotification(type);
     try {
-      const path = type === "reminders" ? "/api/notifications/reminders?test=1" : "/api/notifications/weekly-summary?force=1";
-      const response = await fetch(path);
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session?.access_token) throw new Error("Sua sessão expirou. Entre novamente.");
+
+      const response = await fetch("/api/notifications/test", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({ type }),
+      });
       const payload = await response.json().catch(() => null);
 
       if (!response.ok || payload?.ok === false) throw new Error(payload?.error || "Não foi possível executar o teste.");
       toast.success(type === "reminders" ? "Lembrete de teste enviado." : "Resumo semanal enviado para teste.");
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível executar o teste.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Não foi possível executar o teste."));
     } finally {
       setTestingNotification(null);
     }
