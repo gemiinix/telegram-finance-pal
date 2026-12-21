@@ -543,7 +543,6 @@ CREATE CONSTRAINT TRIGGER invoice_payment_transfer_requires_ledger_record
 AFTER INSERT OR UPDATE ON public.transactions
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
-WHEN (NEW.source = 'invoice_payment')
 EXECUTE FUNCTION public.assert_invoice_payment_transfer_has_record();
 
 REVOKE EXECUTE ON FUNCTION public.assert_invoice_payment_transfer_has_record() FROM PUBLIC, anon, authenticated;
