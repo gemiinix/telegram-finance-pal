@@ -15,6 +15,11 @@ describe("credit card invoice date calculations", () => {
     expect(getInvoiceMonth("2026-05-10", 20, 25)).toBe("2026-05-01");
   });
 
+  it("normalizes month-end purchases to the first day of the invoice month", () => {
+    expect(getInvoiceMonth("2026-01-31", 31, 10)).toBe("2026-03-01");
+    expect(getInvoiceMonth("2026-03-31", 31, 5)).toBe("2026-05-01");
+  });
+
   it("clamps invoice due dates to the last day of shorter months", () => {
     expect(getDueDateFromInvoiceMonth("2026-02-01", 31)).toBe("2026-02-28");
     expect(getDueDateFromInvoiceMonth("2028-02-01", 31)).toBe("2028-02-29");
