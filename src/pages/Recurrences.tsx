@@ -81,37 +81,6 @@ const EMPTY_FORM = {
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function advanceDate(dateStr: string, frequency: Frequency): string {
-  const [y, m, d] = dateStr.split("-").map(Number);
-
-  switch (frequency) {
-    case "weekly": {
-      const date = new Date(y, m - 1, d + 7);
-      return date.toISOString().slice(0, 10);
-    }
-    case "biweekly": {
-      const date = new Date(y, m - 1, d + 14);
-      return date.toISOString().slice(0, 10);
-    }
-    case "monthly": {
-      const targetMonth = m; // m is 1-indexed from split; using as 0-indexed in Date() effectively adds 1 month
-      const targetYear = targetMonth > 11 ? y + 1 : y;
-      const actualMonth = targetMonth > 11 ? 0 : targetMonth;
-      // Get last day of target month
-      const lastDay = new Date(targetYear, actualMonth + 1, 0).getDate();
-      const clampedDay = Math.min(d, lastDay);
-      return `${targetYear}-${String(actualMonth + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
-    }
-    case "yearly": {
-      const targetYear = y + 1;
-      // Handle Feb 29 in non-leap years
-      const lastDay = new Date(targetYear, m - 1 + 1, 0).getDate();
-      const clampedDay = Math.min(d, lastDay);
-      return `${targetYear}-${String(m).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
-    }
-  }
-}
-
 function isOverdue(dateStr: string): boolean {
   const today = new Date().toISOString().slice(0, 10);
   return dateStr <= today;
@@ -171,27 +140,27 @@ const Recurrences = () => {
     setCategories((catResult.data || []) as CategoryRow[]);
     setAccounts((accResult.data || []) as AccountRow[]);
 
-    // Check pending (overdue + active + no matching transaction) — single query
+    // Match generated occurrences by their stable recurrence ID and scheduled date.
+    // A manual expense with the same title/date must not hide a due recurrence.
     const today = new Date().toISOString().slice(0, 10);
     const overdueActive = recs.filter((r) => r.active && r.next_due <= today);
     if (overdueActive.length > 0) {
-      const overdueDescriptions = overdueActive.map(r => r.title);
-
-      // Single query: find transactions matching ANY of these descriptions
-      const { data: existingTxns } = await supabase
+      const overdueIds = overdueActive.map((rec) => rec.id);
+      const { data: existingTxns, error: existingTxnsError } = await supabase
         .from("transactions")
-        .select("description, transaction_date")
+        .select("recurring_transaction_id, recurrence_due_date")
         .eq("user_id", userId)
-        .in("description", overdueDescriptions);
+        .in("recurring_transaction_id", overdueIds);
 
-      // Cross-reference in JS
+      if (existingTxnsError) toast.error(existingTxnsError.message);
+
       const existingSet = new Set(
-        (existingTxns || []).map(t => `${t.description}|${t.transaction_date}`)
+        (existingTxns || []).map((transaction) => `${transaction.recurring_transaction_id}|${transaction.recurrence_due_date}`)
       );
       const pending = new Set(
         overdueActive
-          .filter(r => !existingSet.has(`${r.title}|${r.next_due}`))
-          .map(r => r.id)
+          .filter((rec) => !existingSet.has(`${rec.id}|${rec.next_due}`))
+          .map((rec) => rec.id)
       );
       setPendingIds(pending);
     } else {
@@ -364,68 +333,48 @@ const Recurrences = () => {
 
   const generateTransaction = async (rec: RecurringTransaction) => {
     setGeneratingId(rec.id);
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) {
-      toast.error("Faça login novamente.");
+    try {
+      const { data, error } = await supabase.rpc("generate_recurring_transaction", {
+        p_recurring_transaction_id: rec.id,
+        p_expected_due_date: rec.next_due,
+      });
+
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+
+      const generated = Array.isArray(data) ? data[0] : data;
+      if (!generated?.transaction_id || !generated?.next_due) {
+        toast.error("Não foi possível confirmar a geração do lançamento.");
+        return;
+      }
+
+      if (generated.already_generated) {
+        toast.info(`Esta ocorrência já estava registrada. Próximo vencimento: ${formatDateBR(generated.next_due)}`);
+      } else {
+        await logAudit({
+          entity: "transaction",
+          entity_id: generated.transaction_id,
+          action: "create",
+          after_data: {
+            description: rec.title,
+            amount: rec.amount,
+            transaction_date: rec.next_due,
+            source: "manual",
+            recurring_transaction_id: rec.id,
+            recurrence_due_date: rec.next_due,
+          },
+        });
+        toast.success(`Lançamento de ${formatCurrency(Number(rec.amount))} gerado! Próximo: ${formatDateBR(generated.next_due)}`);
+      }
+
+      await loadData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Erro ao gerar lançamento recorrente.");
+    } finally {
       setGeneratingId(null);
-      return;
     }
-    const userId = userData.user.id;
-
-    // 1. Check for duplicate
-    const { data: existing } = await supabase
-      .from("transactions")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("description", rec.title)
-      .eq("transaction_date", rec.next_due)
-      .limit(1);
-
-    if (existing && existing.length > 0) {
-      toast.error("Já existe um lançamento para esta data. Avance a data para gerar novamente.");
-      setGeneratingId(null);
-      return;
-    }
-
-    // 2. Create transaction
-    const { error: txError } = await supabase.from("transactions").insert({
-      user_id: userId,
-      type: "expense",
-      description: rec.title,
-      amount: rec.amount,
-      transaction_date: rec.next_due,
-      purchase_date: rec.next_due,
-      paid: false,
-      source: "manual",
-      account_id: rec.account_id || null,
-      category_id: rec.category_id || null,
-    });
-
-    if (txError) {
-      toast.error(txError.message);
-      setGeneratingId(null);
-      return;
-    }
-
-    // 3. Account balance is updated automatically by the database trigger
-    //    when the transaction is inserted above — no manual update needed.
-
-    // 4. Advance next_due
-    const newNextDue = advanceDate(rec.next_due, rec.frequency);
-    const { error: updateError } = await supabase
-      .from("recurring_transactions")
-      .update({ next_due: newNextDue, updated_at: new Date().toISOString() })
-      .eq("id", rec.id)
-      .eq("user_id", userId);
-
-    if (updateError) {
-      toast.error(updateError.message);
-    } else {
-      toast.success(`Lançamento de ${formatCurrency(Number(rec.amount))} gerado! Próximo: ${formatDateBR(newNextDue)}`);
-    }
-
-    await loadData();
-    setGeneratingId(null);
   };
 
   const generateAllPending = async () => {
