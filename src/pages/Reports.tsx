@@ -14,6 +14,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 
 type CategoryRow = { id: string; name: string; type: string; color: string | null; icon: string | null };
 type TransactionRow = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; transaction_date: string; source: string | null; account_id: string | null; category_id: string | null; paid: boolean | null };
+type InvoiceAllocationRow = { transaction_id: string; amount: number };
 type SavedView = {
   id: string;
   name: string;
@@ -37,6 +38,7 @@ const SummaryCard = ({ title, value, footer, tone = "default" }: { title: string
 
 const Reports = () => {
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [invoiceAllocations, setInvoiceAllocations] = useState<InvoiceAllocationRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("month");
   const [startDate, setStartDate] = useState(getPresetRange("month").start);
@@ -73,14 +75,17 @@ const Reports = () => {
         return;
       }
       const userId = userData.user.id;
-      const [categoriesResult, transactionsResult] = await Promise.all([
+      const [categoriesResult, transactionsResult, allocationsResult] = await Promise.all([
         supabase.from("categories").select("id, name, type, color, icon").eq("user_id", userId),
         supabase.from("transactions").select("id, type, amount, description, transaction_date, source, account_id, category_id, paid").eq("user_id", userId).gte("transaction_date", queryStart).lte("transaction_date", queryEnd).order("transaction_date", { ascending: false }),
+        supabase.from("invoice_payment_allocations").select("transaction_id, amount").eq("user_id", userId),
       ]);
       if (categoriesResult.error) setMessage(categoriesResult.error.message);
       if (transactionsResult.error) setMessage(transactionsResult.error.message);
+      if (allocationsResult.error) setMessage(allocationsResult.error.message);
       setCategories((categoriesResult.data || []) as CategoryRow[]);
       setTransactions((transactionsResult.data || []) as TransactionRow[]);
+      setInvoiceAllocations((allocationsResult.data || []) as InvoiceAllocationRow[]);
       setLoading(false);
     };
     loadData(startDate, endDate);
@@ -159,10 +164,23 @@ const Reports = () => {
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const filteredTransactions = transactions;
   const periodLabel = periodPreset === "custom" ? "Período personalizado" : getPresetRange(periodPreset).label;
+  const allocatedByTransaction = new Map<string, number>();
+  invoiceAllocations.forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
   const incomeTotal = filteredTransactions.filter((transaction) => transaction.type === "income").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
   const expenseTotal = filteredTransactions.filter((transaction) => transaction.type === "expense").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const paidTotal = filteredTransactions.filter((transaction) => transaction.type === "expense" && transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-  const pendingTotal = filteredTransactions.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const paidTotal = filteredTransactions.filter((transaction) => transaction.type === "expense").reduce((sum, transaction) => {
+    const amount = Number(transaction.amount || 0);
+    return sum + (transaction.paid ? amount : Math.min(amount, allocatedByTransaction.get(transaction.id) || 0));
+  }, 0);
+  const pendingTotal = filteredTransactions.filter((transaction) => transaction.type === "expense" && !transaction.paid).reduce((sum, transaction) => {
+    const amount = Number(transaction.amount || 0);
+    return sum + Math.max(0, amount - (allocatedByTransaction.get(transaction.id) || 0));
+  }, 0);
   const balance = incomeTotal - paidTotal;
   const byCat = categories.map((category) => ({
     name: category.name,
@@ -172,7 +190,7 @@ const Reports = () => {
   const tgTotal = filteredTransactions.filter((transaction) => transaction.source === "telegram").reduce((sum, transaction) => sum + Number(transaction.amount), 0);
 
   const exportCsv = () => {
-    const header = ["Data", "Tipo", "Descrição", "Categoria", "Valor", "Origem", "Status"];
+    const header = ["Data", "Tipo", "Descrição", "Categoria", "Valor", "Valor pago", "Saldo pendente", "Origem", "Status"];
     const rows = filteredTransactions.map((transaction) => {
       const category = transaction.category_id ? categoryById.get(transaction.category_id) : null;
       return [
@@ -181,8 +199,10 @@ const Reports = () => {
         transaction.description,
         category?.name || "Sem categoria",
         String(transaction.amount).replace(".", ","),
+        String(transaction.type === "expense" ? (transaction.paid ? transaction.amount : Math.min(Number(transaction.amount), allocatedByTransaction.get(transaction.id) || 0)) : transaction.amount).replace(".", ","),
+        String(transaction.type === "expense" && !transaction.paid ? Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0)) : 0).replace(".", ","),
         transaction.source || "manual",
-        transaction.paid ? "Pago" : "Pendente",
+        transaction.paid ? "Pago" : transaction.type === "expense" && (allocatedByTransaction.get(transaction.id) || 0) > 0 ? "Parcial" : "Pendente",
       ];
     });
     const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
