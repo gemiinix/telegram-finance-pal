@@ -177,8 +177,18 @@ const TelegramAssistant = () => {
 
     setTestingNotification(type);
     try {
-      const path = type === "reminders" ? "/api/notifications/reminders?test=1" : "/api/notifications/weekly-summary?force=1";
-      const response = await fetch(path);
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session?.access_token) throw new Error("Sua sessão expirou. Entre novamente.");
+
+      const response = await fetch("/api/notifications/test", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({ type }),
+      });
       const payload = await response.json().catch(() => null);
 
       if (!response.ok || payload?.ok === false) throw new Error(payload?.error || "Não foi possível executar o teste.");
