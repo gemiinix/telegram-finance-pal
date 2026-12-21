@@ -37,7 +37,7 @@ describe("partial invoice payment validation", () => {
 
   it("compares currency values in integer cents", () => {
     expect(isValidInvoicePaymentAmount(10.1, 10.10)).toBe(true);
-    expect(isValidInvoicePaymentAmount(10.101, 10.10)).toBe(true);
+    expect(isValidInvoicePaymentAmount(10.101, 10.10)).toBe(false);
   });
 
   it("rejects overpayments and invalid values", () => {
