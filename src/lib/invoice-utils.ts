@@ -24,3 +24,20 @@ export const getDueDateFromInvoiceMonth = (
   const day = Math.min(Number(dueDay), lastDay);
   return iso(new Date(base.getFullYear(), base.getMonth(), day, 12, 0, 0));
 };
+
+/**
+ * Invoice settlement currently supports full payments only.
+ * Compare integer cents to avoid floating-point currency mismatches.
+ */
+export const matchesInvoicePendingAmount = (enteredAmount: number, pendingAmount: number) => {
+  if (
+    !Number.isFinite(enteredAmount) ||
+    !Number.isFinite(pendingAmount) ||
+    enteredAmount <= 0 ||
+    pendingAmount <= 0
+  ) {
+    return false;
+  }
+
+  return Math.round(enteredAmount * 100) === Math.round(pendingAmount * 100);
+};
