@@ -25,11 +25,8 @@ export const getDueDateFromInvoiceMonth = (
   return iso(new Date(base.getFullYear(), base.getMonth(), day, 12, 0, 0));
 };
 
-/**
- * Invoice settlement currently supports full payments only.
- * Compare integer cents to avoid floating-point currency mismatches.
- */
-export const matchesInvoicePendingAmount = (enteredAmount: number, pendingAmount: number) => {
+/** Validates a positive payment that does not exceed the outstanding invoice balance. */
+export const isValidInvoicePaymentAmount = (enteredAmount: number, pendingAmount: number) => {
   if (
     !Number.isFinite(enteredAmount) ||
     !Number.isFinite(pendingAmount) ||
@@ -39,5 +36,29 @@ export const matchesInvoicePendingAmount = (enteredAmount: number, pendingAmount
     return false;
   }
 
-  return Math.round(enteredAmount * 100) === Math.round(pendingAmount * 100);
+  const enteredCents = Math.round(enteredAmount * 100);
+  const pendingCents = Math.round(pendingAmount * 100);
+  return enteredCents > 0 && enteredCents <= pendingCents;
+};
+
+/**
+ * Computes the paid and remaining portions of one card purchase.
+ * Legacy purchases marked paid before the allocation ledger are treated as settled.
+ */
+export const getInvoicePurchaseAmounts = (
+  totalAmount: number,
+  allocatedAmount: number,
+  legacyPaid = false,
+) => {
+  const totalCents = Math.max(0, Math.round(Number(totalAmount || 0) * 100));
+  const allocatedCents = Math.max(0, Math.round(Number(allocatedAmount || 0) * 100));
+  const paidCents = legacyPaid && allocatedCents === 0
+    ? totalCents
+    : Math.min(totalCents, allocatedCents);
+
+  return {
+    paidAmount: paidCents / 100,
+    remainingAmount: (totalCents - paidCents) / 100,
+    isPaid: paidCents >= totalCents,
+  };
 };
