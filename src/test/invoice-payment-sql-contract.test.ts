@@ -4,6 +4,7 @@ import allocationLockPermissionsMigration from "../../supabase/migrations/202612
 import partialInvoiceUndoPermissionsMigration from "../../supabase/migrations/20261221175037_fix_partial_invoice_payment_undo_permissions.sql?raw";
 import privateInvoiceUndoHelperMigration from "../../supabase/migrations/20261221175156_move_invoice_payment_undo_to_private_helper.sql?raw";
 import targetedFinancialIndexesMigration from "../../supabase/migrations/20261221180931_add_targeted_financial_query_indexes.sql?raw";
+import recurringGenerationMigration from "../../supabase/migrations/20261221182956_make_recurring_generation_atomic_and_idempotent.sql?raw";
 
 // Static SQL contract checks keep critical safeguards visible in CI.
 // They complement, but do not replace, database-backed integration tests.
@@ -162,5 +163,39 @@ describe("targeted financial query indexes", () => {
     expect(sql).toContain(
       "create index if not exists invoice_payment_allocations_user_transaction_idx on public.invoice_payment_allocations (user_id, transaction_id)",
     );
+  });
+});
+
+
+describe("atomic recurring transaction generation SQL contract", () => {
+  const recurringSql = recurringGenerationMigration.replace(/\\s+/g, " ").toLowerCase();
+
+  it("stores a stable recurrence and occurrence date on generated transactions", () => {
+    expect(recurringSql).toContain("add column if not exists recurring_transaction_id uuid");
+    expect(recurringSql).toContain("add column if not exists recurrence_due_date date");
+    expect(recurringSql).toContain(
+      "create unique index if not exists transactions_recurring_occurrence_unique_idx on public.transactions (user_id, recurring_transaction_id, recurrence_due_date)",
+    );
+  });
+
+  it("serializes generation and keeps insert plus schedule advancement in one invoker RPC", () => {
+    expect(recurringSql).toContain("security invoker");
+    expect(recurringSql).toContain("where r.id = p_recurring_transaction_id and r.user_id = v_user_id for update");
+    expect(recurringSql).toContain("insert into public.transactions");
+    expect(recurringSql).toContain("recurring_transaction_id, recurrence_due_date");
+    expect(recurringSql).toContain("update public.recurring_transactions r set next_due = v_next_due");
+    expect(recurringSql).toContain("grant execute on function public.generate_recurring_transaction(uuid, date) to authenticated");
+  });
+
+  it("returns an already generated occurrence on retries instead of inserting another", () => {
+    expect(recurringSql).toContain("if v_rec.next_due is distinct from p_expected_due_date");
+    expect(recurringSql).toContain("and t.recurring_transaction_id = p_recurring_transaction_id");
+    expect(recurringSql).toContain("and t.recurrence_due_date = p_expected_due_date");
+    expect(recurringSql).toContain("select v_existing_transaction_id, p_expected_due_date, v_rec.next_due, true");
+  });
+
+  it("checks ownership before accepting a recurrence reference", () => {
+    expect(recurringSql).toContain("v_owner_id is distinct from new.user_id");
+    expect(recurringSql).toContain("revoke all on function public.validate_recurring_transaction_reference() from public, anon, authenticated");
   });
 });
