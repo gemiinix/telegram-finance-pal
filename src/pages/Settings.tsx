@@ -70,7 +70,7 @@ const Settings = () => {
         if (error) throw error;
 
         if (data) {
-          setNotificationSettings({ ...defaultNotificationSettings, ...(data as NotificationSettings) });
+          setNotificationSettings({ ...defaultNotificationSettings, ...(data as NotificationSettings), weekly_summary_hour: 9 });
         } else {
           const { data: created, error: insertError } = await supabase
             .from("notification_settings")
@@ -79,7 +79,7 @@ const Settings = () => {
             .single();
 
           if (insertError) throw insertError;
-          setNotificationSettings({ ...defaultNotificationSettings, ...(created as NotificationSettings) });
+          setNotificationSettings({ ...defaultNotificationSettings, ...(created as NotificationSettings), weekly_summary_hour: 9 });
         }
       } catch (error: any) {
         toast.error(error?.message || "Não foi possível carregar as configurações.");
@@ -224,12 +224,12 @@ const Settings = () => {
                 </div>
                 <div>
                   <Label className="text-xs">Horário do resumo</Label>
-                  <select value={notificationSettings.weekly_summary_hour} onChange={(e) => updateNotificationSetting("weekly_summary_hour", Number(e.target.value))} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm" disabled={Boolean(savingNotification)}>
-                    {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
+                  <select value={9} disabled className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm opacity-70">
+                    <option value={9}>09:00 — Brasília</option>
                   </select>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-3">No plano Hobby da Vercel, as rotinas automáticas rodam 1 vez ao dia. O horário do resumo será usado quando a rotina estiver compatível com o horário configurado.</p>
+              <p className="text-xs text-muted-foreground mt-3">No plano Hobby da Vercel, o resumo é enviado às 09:00 (horário de Brasília) no dia da semana escolhido. O horário é fixo porque a rotina automática executa uma vez ao dia.</p>
             </div>
           </div>
         )}
