@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildInvoiceItems } from "../../api/notifications/reminders.js";
 import { buildSummaryMessage } from "../../api/notifications/weekly-summary.js";
-import { money } from "../../lib/format.js";
+import { money } from "../lib/format.js";
 
 describe("Telegram invoice due reminders", () => {
   it("reports only the unpaid remainder after partial allocations", () => {
