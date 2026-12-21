@@ -420,14 +420,33 @@ async function handleProjection(userId: string): Promise<string> {
   // Future expenses (unpaid, next 30 days)
   const { data: futureExpenses } = await supabase
     .from("transactions")
-    .select("amount")
+    .select("id, amount")
     .eq("user_id", userId)
     .eq("type", "expense")
     .eq("paid", false)
     .gt("transaction_date", todayISO)
     .lte("transaction_date", end30);
 
-  const expenseSum = (futureExpenses || []).reduce((s, t) => s + Number(t.amount), 0);
+  const futureExpenseIds = (futureExpenses || []).map((transaction) => transaction.id);
+  const { data: expenseAllocations } = futureExpenseIds.length > 0
+    ? await supabase
+        .from("invoice_payment_allocations")
+        .select("transaction_id, amount")
+        .eq("user_id", userId)
+        .in("transaction_id", futureExpenseIds)
+    : { data: [] as { transaction_id: string; amount: number }[] };
+
+  const allocatedByTransaction = new Map<string, number>();
+  (expenseAllocations || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  const expenseSum = (futureExpenses || []).reduce((sum, transaction) => (
+    sum + Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0))
+  ), 0);
 
   const projected = currentBalance + incomeSum - expenseSum;
 
