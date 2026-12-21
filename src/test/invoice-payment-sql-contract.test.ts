@@ -231,7 +231,7 @@ describe("recurring transaction reference hardening", () => {
 
 
 describe("recurring schedule calendar anchors", () => {
-  const anchorSql = recurringAnchorMigration.replace(/\\s+/g, " ").toLowerCase();
+  const anchorSql = recurringAnchorMigration.replace(/\s+/g, " ").toLowerCase();
 
   it("backfills each existing schedule's original day and month", () => {
     expect(anchorSql).toContain("add column if not exists anchor_day smallint");
@@ -248,7 +248,7 @@ describe("recurring schedule calendar anchors", () => {
 });
 
 describe("month-end and card recurrence date preservation", () => {
-  const recurringSql = monthEndAndCardRecurrenceMigration.replace(/\\s+/g, " ").toLowerCase();
+  const recurringSql = monthEndAndCardRecurrenceMigration.replace(/\s+/g, " ").toLowerCase();
 
   it("uses the saved day anchor when advancing monthly and yearly schedules", () => {
     expect(recurringSql).toContain("least(v_rec.anchor_day, v_days_in_target_month)");
