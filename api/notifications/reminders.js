@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-const cronSecret = process.env.CRON_SECRET || process.env.NOTIFICATIONS_CRON_SECRET;
+const cronSecret = process.env.CRON_SECRET;
 
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null;
 
@@ -60,8 +60,6 @@ const buildReminderMessage = ({ transactions, invoices, targetDate }) => {
   return `🔔 Lembrete financeiro\n\nVocê tem pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${sections.join("\n\n")}${extra}\n\n💰 Total previsto: ${formatMoney(total)}\n\nQuando pagar, marque como pago no sistema para manter seus saldos atualizados. ✅`;
 };
 
-const buildTestReminderMessage = () => `🔔 Teste de lembrete financeiro\n\nFuncionou! Seu Telegram está pronto para receber avisos de contas e faturas. ✅\n\nQuando houver pendências dentro do prazo configurado, eu vou te avisar por aqui. 💳`;
-
 const buildInvoiceItems = (transactions, accounts, targetDates) => {
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const groups = new Map();
@@ -84,12 +82,11 @@ export default async function handler(req, res) {
   if (!["GET", "POST"].includes(req.method)) return res.status(405).json({ ok: false, error: "Method not allowed" });
   if (!supabase) return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
 
-  const testMode = req.query?.test === "1" || req.query?.test === "true";
-
-  if (cronSecret && !testMode) {
-    const authHeader = req.headers.authorization || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : req.query?.secret;
-    if (token !== cronSecret) return res.status(401).json({ ok: false, error: "Unauthorized" });
+  if (!cronSecret) {
+    return res.status(500).json({ ok: false, error: "CRON_SECRET is not configured" });
+  }
+  if (req.headers.authorization !== `Bearer ${cronSecret}`) {
+    return res.status(401).json({ ok: false, error: "Unauthorized" });
   }
 
   try {
@@ -98,26 +95,6 @@ export default async function handler(req, res) {
     if (settingsError) throw settingsError;
     const enabledSettings = settings || [];
     if (enabledSettings.length === 0) return res.status(200).json({ ok: true, sent: 0, users_checked: 0, message: "No enabled reminders" });
-
-    if (testMode) {
-      let sent = 0;
-      const failures = [];
-      for (const setting of enabledSettings) {
-        const { data: link, error: linkError } = await supabase.from("telegram_links").select("telegram_user_id").eq("user_id", setting.user_id).eq("is_active", true).not("telegram_user_id", "is", null).limit(1).maybeSingle();
-        if (linkError) {
-          failures.push({ user_id: setting.user_id, error: linkError.message });
-          continue;
-        }
-        if (!link?.telegram_user_id) continue;
-        try {
-          await sendTelegramMessage(link.telegram_user_id, buildTestReminderMessage());
-          sent += 1;
-        } catch (error) {
-          failures.push({ user_id: setting.user_id, error: error?.message || "Telegram error" });
-        }
-      }
-      return res.status(200).json({ ok: true, sent, users_checked: enabledSettings.length, test_mode: true, failures });
-    }
 
     const targetDates = [...new Set(enabledSettings.map((setting) => addDays(today, Number(setting.bill_reminder_days_before || 0))))];
     const { data: regularTransactions, error: transactionsError } = await supabase.from("transactions").select("id, user_id, account_id, description, amount, due_date, paid").eq("type", "expense").eq("paid", false).not("due_date", "is", null).in("due_date", targetDates);
