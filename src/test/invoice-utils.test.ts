@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDueDateFromInvoiceMonth, getInvoiceMonth } from "@/lib/invoice-utils";
+import { getDueDateFromInvoiceMonth, getInvoiceMonth, matchesInvoicePendingAmount } from "@/lib/invoice-utils";
 
 describe("credit card invoice date calculations", () => {
   it("assigns a purchase before the closing day to the next due month", () => {
@@ -22,5 +22,28 @@ describe("credit card invoice date calculations", () => {
 
   it("uses the invoice month when no due day is configured", () => {
     expect(getDueDateFromInvoiceMonth("2026-06-01", null)).toBe("2026-06-01");
+  });
+});
+
+
+describe("full invoice payment amount validation", () => {
+  it("accepts the exact outstanding amount", () => {
+    expect(matchesInvoicePendingAmount(125.5, 125.5)).toBe(true);
+  });
+
+  it("compares values in cents without floating-point mismatches", () => {
+    expect(matchesInvoicePendingAmount(10.1, 10.10)).toBe(true);
+  });
+
+  it("rejects partial payments and overpayments", () => {
+    expect(matchesInvoicePendingAmount(99.99, 100)).toBe(false);
+    expect(matchesInvoicePendingAmount(100.01, 100)).toBe(false);
+  });
+
+  it("rejects empty, zero, negative and non-finite amounts", () => {
+    expect(matchesInvoicePendingAmount(0, 100)).toBe(false);
+    expect(matchesInvoicePendingAmount(-1, 100)).toBe(false);
+    expect(matchesInvoicePendingAmount(Number.NaN, 100)).toBe(false);
+    expect(matchesInvoicePendingAmount(100, Number.POSITIVE_INFINITY)).toBe(false);
   });
 });

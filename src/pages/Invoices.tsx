@@ -10,7 +10,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, Receip
 import { formatCurrency } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { iso, addMonths, formatDate, formatMonth } from "@/lib/date-utils";
-import { getDueDateFromInvoiceMonth } from "@/lib/invoice-utils";
+import { getDueDateFromInvoiceMonth, matchesInvoicePendingAmount } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
 import { detectBankLogo } from "@/lib/bank-logos";
 import { logAudit } from "@/lib/audit-logger";
@@ -158,8 +158,11 @@ const Invoices = () => {
   // Confirm payment — atomic via RPC: mark paid + create transaction in single DB call
   const confirmPayment = async () => {
     if (!paymentInvoice || !paymentAccountId) return;
-    const amount = parseFloat(paymentAmount);
-    if (isNaN(amount) || amount <= 0) { toast.error("Informe um valor válido."); return; }
+    const amount = Number(paymentAmount);
+    if (!matchesInvoicePendingAmount(amount, paymentInvoice.pendingTotal)) {
+      toast.error(`Para evitar divergência no saldo do cartão, informe o valor integral pendente de ${formatCurrency(paymentInvoice.pendingTotal)}.`);
+      return;
+    }
     try {
       setPaymentProcessing(true);
       const { data: userData } = await supabase.auth.getUser();
@@ -207,8 +210,8 @@ const Invoices = () => {
       toast.success("Fatura paga com sucesso!");
       setPaymentModalOpen(false);
       await loadData();
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível registrar o pagamento.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Não foi possível registrar o pagamento.");
     } finally {
       setPaymentProcessing(false);
     }
@@ -236,8 +239,8 @@ const Invoices = () => {
 
       toast.success("Pagamento da fatura desfeito.");
       await loadData();
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível desfazer o pagamento.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Não foi possível desfazer o pagamento.");
     } finally {
       setSavingId(null);
     }
@@ -337,21 +340,24 @@ const Invoices = () => {
             </div>
 
             <div>
-              <Label className="text-sm font-medium">Valor (R$)</Label>
+              <Label className="text-sm font-medium">Valor para quitação integral (R$)</Label>
               <Input
                 type="number"
                 step="0.01"
                 min="0.01"
                 value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
+                readOnly
                 className="mt-1.5"
               />
+              <p className="text-xs text-muted-foreground mt-1.5">
+                No momento, somente a quitação integral é permitida. O pagamento parcial será habilitado quando houver controle do saldo restante e histórico de alocações.
+              </p>
             </div>
 
             <div>
               <Label className="text-sm font-medium">Observação (opcional)</Label>
               <Textarea
-                placeholder="Ex: Pagamento parcial, juros, etc."
+                placeholder="Ex: pagamento da fatura do mês"
                 value={paymentNote}
                 onChange={(e) => setPaymentNote(e.target.value)}
                 className="mt-1.5 min-h-[60px]"
@@ -370,7 +376,7 @@ const Invoices = () => {
             </Button>
             <Button
               type="button"
-              disabled={!paymentAccountId || paymentProcessing}
+              disabled={!paymentAccountId || paymentProcessing || !matchesInvoicePendingAmount(Number(paymentAmount), paymentInvoice?.pendingTotal ?? 0)}
               onClick={confirmPayment}
               className="gradient-primary text-primary-foreground shadow-glow"
             >
