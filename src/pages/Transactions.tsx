@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Search, Plus, Send, Pencil, Trash2, X, CheckCircle2, Clock, HandCoins, TrendingDown } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { iso, startOfMonth, endOfMonth, addMonths, addMonthsKeepingDay, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
 import { getInvoiceMonth, getDueDateFromInvoiceMonth, getInvoicePurchaseAmounts } from "@/lib/invoice-utils";
@@ -57,6 +58,8 @@ type TransactionRow = {
   installment_total: number | null;
 };
 
+type TransactionFilter = "all" | "income" | "expense" | "telegram" | "paid" | "pending";
+
 type LoanPaymentRow = LoanPayment & {
   _isLoanPayment: true;
   _loanName: string;
@@ -92,7 +95,7 @@ const Transactions = () => {
   const [saving, setSaving] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<"all" | "income" | "expense" | "telegram" | "paid" | "pending">("all");
+  const [filter, setFilter] = useState<TransactionFilter>("all");
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("month");
   const [startDate, setStartDate] = useState(getPresetRange("month").start);
   const [endDate, setEndDate] = useState(getPresetRange("month").end);
@@ -400,8 +403,8 @@ const Transactions = () => {
       resetForm();
       setFormOpen(false);
       await loadTransactions(startDate, endDate);
-    } catch (error: any) {
-      const text = error?.message || "Não foi possível salvar a transação.";
+    } catch (error: unknown) {
+      const text = error instanceof Error && error.message ? error.message : "Não foi possível salvar a transação.";
       setMessage(text);
       toast.error(text);
     } finally {
@@ -429,8 +432,8 @@ const Transactions = () => {
       });
       toast.success(nextPaid ? "Marcado como pago." : "Marcado como pendente.");
       await loadTransactions(startDate, endDate);
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível alterar o status.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Não foi possível alterar o status.");
     }
   };
 
@@ -465,8 +468,8 @@ const Transactions = () => {
       if (editingId === transaction.id) resetForm();
       toast.success("Transação excluída com sucesso!");
       await loadTransactions(startDate, endDate);
-    } catch (error: any) {
-      const text = error?.message || "Não foi possível excluir a transação.";
+    } catch (error: unknown) {
+      const text = error instanceof Error && error.message ? error.message : "Não foi possível excluir a transação.";
       setMessage(text);
       toast.error(text);
     }
@@ -488,12 +491,21 @@ const Transactions = () => {
     </form>
   );
 
+  const transactionFilters: { k: TransactionFilter; label: string; icon?: LucideIcon }[] = [
+    { k: "all", label: "Todas" },
+    { k: "income", label: "Receitas" },
+    { k: "expense", label: "Despesas" },
+    { k: "paid", label: "Pagas", icon: CheckCircle2 },
+    { k: "pending", label: "Pendentes", icon: Clock },
+    { k: "telegram", label: "Via Telegram", icon: Send },
+  ];
+
   return (
     <div className="space-y-5 max-w-full">
       {editOpen && editingId && <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center p-4 pt-20"><Card className="w-full max-w-5xl p-5 shadow-elevated border-border bg-card"><div className="mb-4 flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Pencil className="w-4 h-4 text-primary" /><h2 className="font-display font-bold text-lg">Editar transação</h2></div><button type="button" onClick={resetForm} className="w-9 h-9 rounded-full hover:bg-secondary flex items-center justify-center" title="Fechar edição"><X className="w-4 h-4" /></button></div>{transactionForm}</Card></div>}
       <Card className="shadow-soft border-border overflow-hidden"><button type="button" onClick={() => setFormOpen((open) => !open)} className="w-full p-5 flex items-center gap-2 text-left hover:bg-secondary/40 transition-colors" aria-expanded={formOpen}><Plus className={`w-4 h-4 text-primary transition-transform duration-500 ${formOpen ? "rotate-[225deg]" : "rotate-0"}`} /><h2 className="font-display font-bold text-lg">Nova transação</h2></button><div className={`transition-all duration-500 ease-in-out ${formOpen ? "max-h-[760px] opacity-100" : "max-h-0 opacity-0"} overflow-hidden`}><div className="px-5 pb-5">{!editingId && transactionForm}{editingId && !editOpen && <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-muted-foreground">Há uma transação em edição. Use a janela aberta ou clique em cancelar.</div>}</div></div></Card>
       <Card className="p-4 shadow-soft border-border"><div className="grid lg:grid-cols-5 gap-3 items-end"><div className="relative lg:col-span-2"><Label className="text-xs">Buscar</Label><Search className="absolute left-3 bottom-3 w-4 h-4 text-muted-foreground" /><Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar transações..." className="pl-9 mt-1.5" /></div><div><Label className="text-xs">Período</Label><select value={periodPreset} onChange={(event) => setPreset(event.target.value as PeriodPreset)} className="mt-1.5 w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"><option value="month">Mês atual</option><option value="last_month">Mês anterior</option><option value="7d">Últimos 7 dias</option><option value="custom">Personalizado</option></select></div><div><Label className="text-xs">De</Label><Input type="date" value={startDate} onClick={openDatePicker} onFocus={openDatePicker} onChange={(event) => { setPeriodPreset("custom"); setStartDate(event.target.value); }} className="mt-1.5 cursor-pointer" /></div><div><Label className="text-xs">Até</Label><Input type="date" value={endDate} onClick={openDatePicker} onFocus={openDatePicker} onChange={(event) => { setPeriodPreset("custom"); setEndDate(event.target.value); }} className="mt-1.5 cursor-pointer" /></div></div><div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground"><span className="rounded-full bg-secondary px-3 py-1">Pagas: {formatCurrency(paidTotal)}</span><span className="rounded-full bg-secondary px-3 py-1">Pendentes: {formatCurrency(pendingTotal)}</span></div></Card>
-      <div className="flex gap-2 flex-wrap">{[{ k: "all", label: "Todas" }, { k: "income", label: "Receitas" }, { k: "expense", label: "Despesas" }, { k: "paid", label: "Pagas", icon: CheckCircle2 }, { k: "pending", label: "Pendentes", icon: Clock }, { k: "telegram", label: "Via Telegram", icon: Send }].map((item) => <button key={item.k} onClick={() => setFilter(item.k as any)} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-1.5 ${filter === item.k ? "bg-primary text-primary-foreground shadow-glow" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>{item.icon && <item.icon className="w-3.5 h-3.5" />}{item.label}</button>)}</div>
+      <div className="flex gap-2 flex-wrap">{transactionFilters.map((item) => <button key={item.k} onClick={() => setFilter(item.k)} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-1.5 ${filter === item.k ? "bg-primary text-primary-foreground shadow-glow" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>{item.icon && <item.icon className="w-3.5 h-3.5" />}{item.label}</button>)}</div>
       {loading && (
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
