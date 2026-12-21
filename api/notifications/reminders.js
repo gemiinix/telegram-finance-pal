@@ -57,11 +57,19 @@ const buildReminderMessage = ({ transactions, invoices, targetDate }) => {
   if (transactionLines) sections.push(`🧾 Outros vencimentos\n${transactionLines}`);
   const hiddenCount = Math.max(0, transactions.length - 6) + Math.max(0, invoices.length - 6);
   const extra = hiddenCount > 0 ? `\n\n• +${hiddenCount} outros itens` : "";
-  return `🔔 Lembrete financeiro\n\nVocê tem pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${sections.join("\n\n")}${extra}\n\n💰 Total previsto: ${formatMoney(total)}\n\nQuando pagar, marque como pago no sistema para manter seus saldos atualizados. ✅`;
+  return `🔔 Lembrete financeiro\n\nVocê tem pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${sections.join("\n\n")}${extra}\n\n💰 Total previsto: ${formatMoney(total)}\n\nAo pagar, registre a movimentação no sistema. Para pagamentos parciais ou quitação de cartão, use a tela Faturas para manter os saldos corretos. ✅`;
 };
 
-const buildInvoiceItems = (transactions, accounts, targetDates) => {
+const buildInvoiceItems = (transactions, accounts, targetDates, allocations = []) => {
   const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const allocatedByTransaction = new Map();
+  allocations.forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
   const groups = new Map();
   transactions.forEach((transaction) => {
     const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
@@ -69,9 +77,16 @@ const buildInvoiceItems = (transactions, accounts, targetDates) => {
     const invoiceMonth = transaction.invoice_month || `${transaction.transaction_date.slice(0, 7)}-01`;
     const computedDueDate = transaction.due_date || getDueDateFromInvoiceMonth(invoiceMonth, account.payment_due_day);
     if (!computedDueDate || !targetDates.includes(computedDueDate)) return;
+
+    const outstanding = Math.max(
+      0,
+      Number(transaction.amount || 0) - (allocatedByTransaction.get(transaction.id) || 0),
+    );
+    if (outstanding <= 0) return;
+
     const key = `${transaction.user_id}_${account.id}_${invoiceMonth}_${computedDueDate}`;
     const current = groups.get(key) || { user_id: transaction.user_id, account_id: account.id, account_name: account.name, invoice_month: invoiceMonth, due_date: computedDueDate, total: 0, count: 0 };
-    current.total += Number(transaction.amount || 0);
+    current.total += outstanding;
     current.count += 1;
     groups.set(key, current);
   });
@@ -104,9 +119,18 @@ export default async function handler(req, res) {
     const { data: creditTransactions, error: creditTransactionsError } = await supabase.from("transactions").select("id, user_id, account_id, description, amount, transaction_date, due_date, invoice_month, paid").eq("type", "expense").eq("paid", false).not("account_id", "is", null);
     if (creditTransactionsError) throw creditTransactionsError;
 
+    const creditTransactionIds = (creditTransactions || []).map((transaction) => transaction.id);
+    const { data: invoiceAllocations, error: invoiceAllocationsError } = creditTransactionIds.length > 0
+      ? await supabase
+          .from("invoice_payment_allocations")
+          .select("transaction_id, amount")
+          .in("transaction_id", creditTransactionIds)
+      : { data: [], error: null };
+    if (invoiceAllocationsError) throw invoiceAllocationsError;
+
     const creditAccountIds = new Set((accounts || []).map((account) => account.id));
     const regularWithoutCreditInvoices = (regularTransactions || []).filter((transaction) => !creditAccountIds.has(transaction.account_id));
-    const invoiceItems = buildInvoiceItems(creditTransactions || [], accounts || [], targetDates);
+    const invoiceItems = buildInvoiceItems(creditTransactions || [], accounts || [], targetDates, invoiceAllocations || []);
     const byUserTransactions = groupByUser(regularWithoutCreditInvoices);
     const byUserInvoices = groupByUser(invoiceItems);
     let sent = 0;
