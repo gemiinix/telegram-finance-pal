@@ -121,6 +121,8 @@ DECLARE
   v_payment record;
   v_purchase record;
   v_source_date date;
+  v_statement_closing_day integer;
+  v_payment_due_day integer;
   v_closing_offset integer;
   v_due_offset integer;
   v_installment_offset integer;
@@ -162,7 +164,7 @@ BEGIN
   END IF;
 
   SELECT a.statement_closing_day, a.payment_due_day
-    INTO v_closing_offset, v_due_offset
+    INTO v_statement_closing_day, v_payment_due_day
     FROM public.accounts a
    WHERE a.id = v_payment.card_account_id
      AND a.user_id = NEW.user_id
@@ -175,15 +177,15 @@ BEGIN
 
   v_source_date := v_purchase.source_date;
   v_closing_offset := CASE
-    WHEN COALESCE(v_closing_offset, 0) > 0
-     AND EXTRACT(DAY FROM v_source_date) >= v_closing_offset THEN 1
+    WHEN COALESCE(v_statement_closing_day, 0) > 0
+     AND EXTRACT(DAY FROM v_source_date) >= v_statement_closing_day THEN 1
     ELSE 0
   END;
 
   v_due_offset := CASE
-    WHEN COALESCE((SELECT a.statement_closing_day FROM public.accounts a WHERE a.id = v_payment.card_account_id), 0) > 0
-     AND COALESCE(v_due_offset, 0) > 0
-     AND v_due_offset <= (SELECT a.statement_closing_day FROM public.accounts a WHERE a.id = v_payment.card_account_id)
+    WHEN COALESCE(v_statement_closing_day, 0) > 0
+     AND COALESCE(v_payment_due_day, 0) > 0
+     AND v_payment_due_day <= v_statement_closing_day
     THEN 1 ELSE 0
   END;
 
@@ -257,7 +259,7 @@ BEGIN
      AND t.user_id = v_user_id;
 
   IF NOT FOUND THEN
-    RETURN COALESCE(NEW, OLD);
+    IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
   END IF;
 
   SELECT COALESCE(sum(a.amount), 0)
@@ -273,7 +275,7 @@ BEGIN
      AND user_id = v_user_id
      AND type = 'expense';
 
-  RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END;
 $function$;
 
