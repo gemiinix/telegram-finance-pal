@@ -305,21 +305,35 @@ async function handleInvoice(intent: QueryIntent, userId: string): Promise<strin
   if (error) return `Erro ao consultar faturas: ${error.message}`;
   if (!accounts || accounts.length === 0) return "Nenhum cartão de crédito encontrado.";
 
-  // Fetch all unpaid expenses for all credit accounts in ONE query
+  // Fetch unpaid purchases and their applied partial payments.
   const creditAccountIds = accounts.slice(0, 4).map(a => a.id);
   const { data: unpaidAll } = await supabase
     .from("transactions")
-    .select("amount, account_id")
+    .select("id, amount, account_id")
     .eq("user_id", userId)
     .in("account_id", creditAccountIds)
     .eq("type", "expense")
     .eq("paid", false);
 
-  // Group by account_id in JS
+  const unpaidIds = (unpaidAll || []).map((transaction) => transaction.id);
+  const { data: allocations } = unpaidIds.length > 0
+    ? await supabase.from("invoice_payment_allocations").select("transaction_id, amount").eq("user_id", userId).in("transaction_id", unpaidIds)
+    : { data: [] as { transaction_id: string; amount: number }[] };
+
+  const allocatedByTransaction = new Map<string, number>();
+  (allocations || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  // Group outstanding balances by card, not original purchase amounts.
   const totalsByAccount = new Map<string, number>();
-  for (const t of (unpaidAll || [])) {
-    const current = totalsByAccount.get(t.account_id) || 0;
-    totalsByAccount.set(t.account_id, current + Number(t.amount));
+  for (const transaction of (unpaidAll || [])) {
+    const outstanding = Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0));
+    const current = totalsByAccount.get(transaction.account_id) || 0;
+    totalsByAccount.set(transaction.account_id, current + outstanding);
   }
 
   const lines: string[] = [];
@@ -383,10 +397,9 @@ async function handleProjection(userId: string): Promise<string> {
     .select("current_balance, type")
     .eq("user_id", userId);
 
-  const currentBalance = (accountRows || []).filter((row: any) => row.type !== 'credit').reduce(
-    (sum, row) => sum + Number(row.current_balance || 0),
-    0
-  );
+  const currentBalance = (accountRows || [])
+    .filter((row: { type: string | null; current_balance: number | null }) => row.type !== "credit")
+    .reduce((sum, row) => sum + Number(row.current_balance || 0), 0);
 
   const today = new Date();
   const todayISO = iso(today);
@@ -407,14 +420,33 @@ async function handleProjection(userId: string): Promise<string> {
   // Future expenses (unpaid, next 30 days)
   const { data: futureExpenses } = await supabase
     .from("transactions")
-    .select("amount")
+    .select("id, amount")
     .eq("user_id", userId)
     .eq("type", "expense")
     .eq("paid", false)
     .gt("transaction_date", todayISO)
     .lte("transaction_date", end30);
 
-  const expenseSum = (futureExpenses || []).reduce((s, t) => s + Number(t.amount), 0);
+  const futureExpenseIds = (futureExpenses || []).map((transaction) => transaction.id);
+  const { data: expenseAllocations } = futureExpenseIds.length > 0
+    ? await supabase
+        .from("invoice_payment_allocations")
+        .select("transaction_id, amount")
+        .eq("user_id", userId)
+        .in("transaction_id", futureExpenseIds)
+    : { data: [] as { transaction_id: string; amount: number }[] };
+
+  const allocatedByTransaction = new Map<string, number>();
+  (expenseAllocations || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  const expenseSum = (futureExpenses || []).reduce((sum, transaction) => (
+    sum + Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0))
+  ), 0);
 
   const projected = currentBalance + incomeSum - expenseSum;
 
@@ -426,7 +458,7 @@ async function handlePending(intent: QueryIntent, userId: string): Promise<strin
 
   const { data, error } = await supabase
     .from("transactions")
-    .select("amount, description, transaction_date")
+    .select("id, amount, description, transaction_date")
     .eq("user_id", userId)
     .eq("type", "expense")
     .eq("paid", false)
@@ -438,10 +470,31 @@ async function handlePending(intent: QueryIntent, userId: string): Promise<strin
   if (error) return `Erro ao consultar pendentes: ${error.message}`;
   if (!data || data.length === 0) return "✅ Nenhuma despesa pendente nesse período!";
 
-  const total = data.reduce((s, t) => s + Number(t.amount), 0);
-  const top3 = data.slice(0, 3).map(
-    (t) => `• ${t.description}: ${formatCurrency(Number(t.amount))}`
-  );
+  const ids = data.map((transaction) => transaction.id);
+  const { data: allocations } = await supabase
+    .from("invoice_payment_allocations")
+    .select("transaction_id, amount")
+    .eq("user_id", userId)
+    .in("transaction_id", ids);
+
+  const allocatedByTransaction = new Map<string, number>();
+  (allocations || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  const outstandingByTransaction = new Map(data.map((transaction) => [
+    transaction.id,
+    Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0)),
+  ]));
+  const total = [...outstandingByTransaction.values()].reduce((sum, value) => sum + value, 0);
+  const top3 = data
+    .map((transaction) => ({ ...transaction, outstanding: outstandingByTransaction.get(transaction.id) || 0 }))
+    .filter((transaction) => transaction.outstanding > 0)
+    .slice(0, 3)
+    .map((transaction) => `• ${transaction.description}: ${formatCurrency(transaction.outstanding)}`);
 
   return `⏳ Despesas pendentes: ${formatCurrency(total)} (${data.length} itens)\nMaiores:\n${top3.join("\n")}`;
 }
@@ -451,16 +504,32 @@ async function handleSummary(intent: QueryIntent, userId: string): Promise<strin
 
   const { data: txs } = await supabase
     .from("transactions")
-    .select("type, amount, paid")
+    .select("id, type, amount, paid")
     .eq("user_id", userId)
     .gte("transaction_date", start)
     .lte("transaction_date", end);
 
   if (!txs || txs.length === 0) return "Nenhuma transação nesse período.";
 
-  const income = txs.filter((t) => t.type === "income").reduce((s, t) => s + Number(t.amount), 0);
-  const expense = txs.filter((t) => t.type === "expense").reduce((s, t) => s + Number(t.amount), 0);
-  const pending = txs.filter((t) => t.type === "expense" && !t.paid).reduce((s, t) => s + Number(t.amount), 0);
+  const expenses = txs.filter((transaction) => transaction.type === "expense");
+  const expenseIds = expenses.map((transaction) => transaction.id);
+  const { data: allocations } = expenseIds.length > 0
+    ? await supabase.from("invoice_payment_allocations").select("transaction_id, amount").eq("user_id", userId).in("transaction_id", expenseIds)
+    : { data: [] as { transaction_id: string; amount: number }[] };
+
+  const allocatedByTransaction = new Map<string, number>();
+  (allocations || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  const income = txs.filter((t) => t.type === "income").reduce((sum, t) => sum + Number(t.amount), 0);
+  const expense = expenses.reduce((sum, t) => sum + Number(t.amount), 0);
+  const pending = expenses.filter((transaction) => !transaction.paid).reduce((sum, transaction) => (
+    sum + Math.max(0, Number(transaction.amount) - (allocatedByTransaction.get(transaction.id) || 0))
+  ), 0);
   const balance = income - expense;
 
   return `📋 Resumo do período (${start} a ${end}):\n💰 Receitas: ${formatCurrency(income)}\n💸 Despesas: ${formatCurrency(expense)} (${formatCurrency(pending)} pendente)\n${balance >= 0 ? "✅" : "⚠️"} Resultado: ${formatCurrency(balance)}`;

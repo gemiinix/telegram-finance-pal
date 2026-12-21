@@ -124,7 +124,7 @@ export async function generateSummary(
   const today = iso(new Date());
   const thirtyDaysFromNow = iso(addDays(new Date(), 30));
 
-  const [currentTxResult, prevTxResult, accountsResult, categoriesResult, recurringResult] =
+  const [currentTxResult, prevTxResult, accountsResult, categoriesResult, recurringResult, allocationsResult] =
     await Promise.all([
       supabase
         .from("transactions")
@@ -153,6 +153,10 @@ export async function generateSummary(
         .eq("active", true)
         .gte("next_due", today)
         .lte("next_due", thirtyDaysFromNow),
+      supabase
+        .from("invoice_payment_allocations")
+        .select("transaction_id, amount")
+        .eq("user_id", userId),
     ]);
 
   const currentTx = (currentTxResult.data || []) as TransactionRow[];
@@ -231,9 +235,19 @@ export async function generateSummary(
     });
   }
 
-  // d. Pending payments
-  const pendingExpenses = currentExpenses.filter((t) => t.paid === false);
-  const totalPending = pendingExpenses.reduce((s, t) => s + Number(t.amount), 0);
+  // d. Pending payments — subtract amounts already allocated to partial invoice payments.
+  const allocatedByTransaction = new Map<string, number>();
+  (allocationsResult.data || []).forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+  const pendingExpenses = currentExpenses.filter((transaction) => transaction.paid === false);
+  const totalPending = pendingExpenses.reduce((sum, transaction) => {
+    const allocated = allocatedByTransaction.get(transaction.id) || 0;
+    return sum + Math.max(0, Number(transaction.amount || 0) - allocated);
+  }, 0);
   if (pendingExpenses.length > 0) {
     insights.push({
       icon: "🕐",

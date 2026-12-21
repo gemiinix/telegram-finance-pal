@@ -47,7 +47,11 @@ O sistema foi desenvolvido com foco em uso pessoal, simplicidade operacional e i
   - dia de fechamento da fatura;
   - dia de vencimento da fatura.
 - Geração automática de faturas com base em `invoice_month` e `due_date`.
-- Controle de faturas abertas e pagas.
+- Controle de faturas abertas, parcialmente pagas e quitadas.
+- Registro de pagamentos parciais ou integrais, limitado ao saldo pendente.
+- Histórico de pagamentos por fatura, com distribuição automática entre as compras mais antigas.
+- Saldo pago e restante acompanhado em cada compra, sem alterar seu valor original.
+- Desfazimento individual de cada pagamento com reversão das alocações e do lançamento bancário.
 - Visualização de compras dentro da fatura por expansão.
 - Parcelamento manual e via Telegram.
 - Distribuição automática de parcelas nos meses corretos.

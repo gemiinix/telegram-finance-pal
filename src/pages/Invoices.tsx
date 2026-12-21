@@ -10,7 +10,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, CreditCard, ListChecks, Receip
 import { formatCurrency } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { iso, addMonths, formatDate, formatMonth } from "@/lib/date-utils";
-import { getDueDateFromInvoiceMonth, matchesInvoicePendingAmount } from "@/lib/invoice-utils";
+import { getDueDateFromInvoiceMonth, getInvoicePurchaseAmounts, isValidInvoicePaymentAmount } from "@/lib/invoice-utils";
 import { supabase } from "@/lib/supabase";
 import { detectBankLogo } from "@/lib/bank-logos";
 import { logAudit } from "@/lib/audit-logger";
@@ -18,8 +18,11 @@ import { toast } from "sonner";
 
 type AccountRow = { id: string; name: string; type: string; current_balance: number | null; statement_closing_day: number | null; payment_due_day: number | null };
 type PayableAccountRow = { id: string; name: string; type: string; current_balance: number | null };
-type TransactionRow = { id: string; account_id: string | null; description: string; amount: number; type: string; transaction_date: string; purchase_date: string | null; due_date: string | null; invoice_month: string | null; paid: boolean | null; installment_number: number | null; installment_total: number | null };
-type InvoiceGroup = { key: string; account: AccountRow; invoiceMonth: string; dueDate: string | null; transactions: TransactionRow[]; total: number; paidTotal: number; pendingTotal: number; paid: boolean };
+type TransactionRow = { id: string; account_id: string | null; description: string; amount: number; type: string; transaction_date: string; purchase_date: string | null; due_date: string | null; invoice_month: string | null; paid: boolean | null; installment_number: number | null; installment_total: number | null; paid_amount: number; remaining_amount: number };
+type InvoicePaymentAllocationRow = { id: string; user_id: string; payment_id: string; transaction_id: string; amount: number };
+type InvoicePaymentRow = { id: string; user_id: string; card_account_id: string; payment_account_id: string | null; payment_transaction_id: string; invoice_month: string; amount: number; payment_date: string; description: string; created_at: string };
+type InvoicePaymentWithAllocations = InvoicePaymentRow & { allocations: InvoicePaymentAllocationRow[] };
+type InvoiceGroup = { key: string; account: AccountRow; invoiceMonth: string; dueDate: string | null; transactions: TransactionRow[]; payments: InvoicePaymentWithAllocations[]; total: number; paidTotal: number; pendingTotal: number; paid: boolean };
 type StatusFilter = "all" | "open" | "paid";
 
 const monthInputValue = (value: string) => value.slice(0, 7);
@@ -32,7 +35,8 @@ const getInvoiceMonth = (transaction: TransactionRow, account: AccountRow) => {
   const closingMonthOffset = closingDay > 0 && purchase.getDate() >= closingDay ? 1 : 0;
   const dueMonthOffset = closingDay > 0 && dueDay > 0 && dueDay <= closingDay ? 1 : 0;
   const parcelOffset = transaction.installment_number && transaction.installment_total ? Math.max(0, Number(transaction.installment_number) - 1) : 0;
-  return iso(addMonths(purchase, closingMonthOffset + dueMonthOffset + parcelOffset));
+  const invoiceMonthStart = new Date(purchase.getFullYear(), purchase.getMonth(), 1, 12, 0, 0);
+  return iso(addMonths(invoiceMonthStart, closingMonthOffset + dueMonthOffset + parcelOffset));
 };
 
 const getDueDate = (invoiceMonth: string, dueDay?: number | null) => {
@@ -56,6 +60,8 @@ const InvoiceLogo = ({ account }: { account: AccountRow }) => {
 const Invoices = () => {
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [invoicePayments, setInvoicePayments] = useState<InvoicePaymentRow[]>([]);
+  const [paymentAllocations, setPaymentAllocations] = useState<InvoicePaymentAllocationRow[]>([]);
   const [selectedMonth, setSelectedMonth] = useState("");
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
@@ -84,14 +90,20 @@ const Invoices = () => {
       return;
     }
     const userId = userData.user.id;
-    const [accountsResult, transactionsResult] = await Promise.all([
+    const [accountsResult, transactionsResult, paymentsResult, allocationsResult] = await Promise.all([
       supabase.from("accounts").select("id, name, type, current_balance, statement_closing_day, payment_due_day").eq("user_id", userId).eq("type", "credit").order("name", { ascending: true }),
       supabase.from("transactions").select("id, account_id, description, amount, type, transaction_date, purchase_date, due_date, invoice_month, paid, installment_number, installment_total").eq("user_id", userId).eq("type", "expense").order("transaction_date", { ascending: true }),
+      supabase.from("invoice_payments").select("id, user_id, card_account_id, payment_account_id, payment_transaction_id, invoice_month, amount, payment_date, description, created_at").eq("user_id", userId).order("payment_date", { ascending: false }),
+      supabase.from("invoice_payment_allocations").select("id, user_id, payment_id, transaction_id, amount").eq("user_id", userId),
     ]);
     if (accountsResult.error) setMessage(accountsResult.error.message);
     if (transactionsResult.error) setMessage(transactionsResult.error.message);
+    if (paymentsResult.error) setMessage(paymentsResult.error.message);
+    if (allocationsResult.error) setMessage(allocationsResult.error.message);
     setAccounts((accountsResult.data || []) as AccountRow[]);
-    setTransactions((transactionsResult.data || []) as TransactionRow[]);
+    setTransactions((transactionsResult.data || []) as unknown as TransactionRow[]);
+    setInvoicePayments((paymentsResult.data || []) as InvoicePaymentRow[]);
+    setPaymentAllocations((allocationsResult.data || []) as InvoicePaymentAllocationRow[]);
     setLoading(false);
   };
 
@@ -99,6 +111,27 @@ const Invoices = () => {
 
   const invoices = useMemo(() => {
     const accountById = new Map(accounts.map((account) => [account.id, account]));
+    const allocationsByTransaction = new Map<string, number>();
+    const allocationsByPayment = new Map<string, InvoicePaymentAllocationRow[]>();
+    const paymentsByInvoice = new Map<string, InvoicePaymentWithAllocations[]>();
+
+    paymentAllocations.forEach((allocation) => {
+      allocationsByTransaction.set(
+        allocation.transaction_id,
+        (allocationsByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+      );
+      const current = allocationsByPayment.get(allocation.payment_id) || [];
+      current.push(allocation);
+      allocationsByPayment.set(allocation.payment_id, current);
+    });
+
+    invoicePayments.forEach((payment) => {
+      const invoiceKey = `${payment.card_account_id}_${payment.invoice_month}`;
+      const current = paymentsByInvoice.get(invoiceKey) || [];
+      current.push({ ...payment, allocations: allocationsByPayment.get(payment.id) || [] });
+      paymentsByInvoice.set(invoiceKey, current);
+    });
+
     const groups = new Map<string, InvoiceGroup>();
     transactions.forEach((transaction) => {
       const account = transaction.account_id ? accountById.get(transaction.account_id) : null;
@@ -106,16 +139,37 @@ const Invoices = () => {
       const invoiceMonth = getInvoiceMonth(transaction, account);
       const dueDate = getDueDate(invoiceMonth, account.payment_due_day) || transaction.due_date;
       const key = `${account.id}_${invoiceMonth}`;
-      const current = groups.get(key) || { key, account, invoiceMonth, dueDate, transactions: [], total: 0, paidTotal: 0, pendingTotal: 0, paid: false };
-      current.transactions.push({ ...transaction, invoice_month: invoiceMonth, due_date: dueDate });
+      const current = groups.get(key) || {
+        key, account, invoiceMonth, dueDate, transactions: [], payments: [],
+        total: 0, paidTotal: 0, pendingTotal: 0, paid: false,
+      };
+      const amounts = getInvoicePurchaseAmounts(
+        Number(transaction.amount || 0),
+        allocationsByTransaction.get(transaction.id) || 0,
+        Boolean(transaction.paid),
+      );
+      current.transactions.push({
+        ...transaction,
+        invoice_month: invoiceMonth,
+        due_date: dueDate,
+        paid: amounts.isPaid,
+        paid_amount: amounts.paidAmount,
+        remaining_amount: amounts.remainingAmount,
+      });
       current.total += Number(transaction.amount || 0);
-      if (transaction.paid) current.paidTotal += Number(transaction.amount || 0);
-      else current.pendingTotal += Number(transaction.amount || 0);
+      current.paidTotal += amounts.paidAmount;
+      current.pendingTotal += amounts.remainingAmount;
       current.paid = current.pendingTotal <= 0;
       groups.set(key, current);
     });
+
+    groups.forEach((invoice) => {
+      invoice.payments = (paymentsByInvoice.get(invoice.key) || [])
+        .sort((a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at));
+    });
+
     return Array.from(groups.values()).sort((a, b) => b.invoiceMonth.localeCompare(a.invoiceMonth) || a.account.name.localeCompare(b.account.name));
-  }, [accounts, transactions]);
+  }, [accounts, transactions, invoicePayments, paymentAllocations]);
 
   const filteredInvoices = useMemo(() => invoices.filter((invoice) => {
     if (selectedMonth && monthInputValue(invoice.invoiceMonth) !== selectedMonth) return false;
@@ -159,8 +213,8 @@ const Invoices = () => {
   const confirmPayment = async () => {
     if (!paymentInvoice || !paymentAccountId) return;
     const amount = Number(paymentAmount);
-    if (!matchesInvoicePendingAmount(amount, paymentInvoice.pendingTotal)) {
-      toast.error(`Para evitar divergência no saldo do cartão, informe o valor integral pendente de ${formatCurrency(paymentInvoice.pendingTotal)}.`);
+    if (!isValidInvoicePaymentAmount(amount, paymentInvoice.pendingTotal)) {
+      toast.error(`Informe um valor maior que zero e até o saldo pendente de ${formatCurrency(paymentInvoice.pendingTotal)}.`);
       return;
     }
     try {
@@ -193,6 +247,7 @@ const Invoices = () => {
         p_payment_date: paymentDate,
         p_description: description,
         p_category_id: categoryId,
+        p_invoice_month: paymentInvoice.invoiceMonth,
       });
 
       if (error) throw error;
@@ -202,12 +257,12 @@ const Invoices = () => {
           entity: 'transaction',
           entity_id: paymentId,
           action: 'create',
-          after_data: { type: 'expense', amount, description, account_id: paymentAccountId, paid: true },
+          after_data: { type: 'transfer', amount, description, account_id: paymentAccountId, transfer_account_id: paymentInvoice.account.id, paid: true },
           metadata: { source: 'invoice_payment', invoice_account: paymentInvoice.account.name, invoice_month: paymentInvoice.invoiceMonth },
         });
       }
 
-      toast.success("Fatura paga com sucesso!");
+      toast.success(`Pagamento de ${formatCurrency(amount)} registrado. Saldo restante: ${formatCurrency(Math.max(0, paymentInvoice.pendingTotal - amount))}.`);
       setPaymentModalOpen(false);
       await loadData();
     } catch (error: unknown) {
@@ -217,27 +272,26 @@ const Invoices = () => {
     }
   };
 
-  // Undo payment — atomic via RPC: marks transactions as unpaid + deletes payment transaction
-  const undoPayment = async (invoice: InvoiceGroup) => {
+  // Undo one registered payment. Legacy payments use the compatibility RPC signature.
+  const undoPayment = async (invoice: InvoiceGroup, paymentId?: string) => {
     try {
       setSavingId(invoice.key);
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Faça login novamente.");
       const userId = userData.user.id;
 
-      const displayName = detectBankLogo(invoice.account.name)?.label || invoice.account.name;
-      const paymentDesc = `Pagamento fatura ${displayName}`;
-      const ids = invoice.transactions.map((t) => t.id);
+      const rpcArgs = paymentId
+        ? { p_user_id: userId, p_payment_id: paymentId }
+        : {
+            p_user_id: userId,
+            p_transaction_ids: invoice.transactions.map((transaction) => transaction.id),
+            p_payment_description_prefix: `Pagamento fatura ${detectBankLogo(invoice.account.name)?.label || invoice.account.name}`,
+          };
 
-      const { error } = await supabase.rpc("undo_invoice_payment", {
-        p_user_id: userId,
-        p_transaction_ids: ids,
-        p_payment_description_prefix: paymentDesc,
-      });
-
+      const { error } = await supabase.rpc("undo_invoice_payment", rpcArgs);
       if (error) throw error;
 
-      toast.success("Pagamento da fatura desfeito.");
+      toast.success(paymentId ? "Pagamento desfeito e saldos recalculados." : "Pagamento antigo desfeito.");
       await loadData();
     } catch (error: unknown) {
       toast.error(error instanceof Error && error.message ? error.message : "Não foi possível desfazer o pagamento.");
@@ -284,11 +338,27 @@ const Invoices = () => {
           const displayName = detectBankLogo(invoice.account.name)?.label || invoice.account.name;
           const isSaving = savingId === invoice.key;
           return <Card key={invoice.key} className="p-5 shadow-soft border-border overflow-hidden">
-            <div className="flex items-start justify-between gap-3 mb-4"><div className="flex items-center gap-3 min-w-0"><InvoiceLogo account={invoice.account} /><div className="min-w-0"><p className="font-display font-bold truncate">{displayName}</p><p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p></div></div><Badge variant="outline" className={invoice.paid ? "border-success text-success" : "border-warning text-warning"}>{invoice.paid ? "Paga" : "Pendente"}</Badge></div>
+            <div className="flex items-start justify-between gap-3 mb-4"><div className="flex items-center gap-3 min-w-0"><InvoiceLogo account={invoice.account} /><div className="min-w-0"><p className="font-display font-bold truncate">{displayName}</p><p className="text-xs text-muted-foreground capitalize">{formatMonth(invoice.invoiceMonth)}</p></div></div><Badge variant="outline" className={invoice.paid ? "border-success text-success" : invoice.paidTotal > 0 ? "border-primary text-primary" : "border-warning text-warning"}>{invoice.paid ? "Paga" : invoice.paidTotal > 0 ? "Parcial" : "Pendente"}</Badge></div>
             <div className="grid grid-cols-3 gap-3 mb-4"><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Total</p><p className="font-bold">{formatCurrency(invoice.total)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pago</p><p className="font-bold text-success">{formatCurrency(invoice.paidTotal)}</p></div><div className="rounded-xl bg-secondary/50 p-3"><p className="text-[11px] text-muted-foreground">Pendente</p><p className="font-bold text-warning">{formatCurrency(invoice.pendingTotal)}</p></div></div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground mb-4"><div className="flex items-center gap-2"><CalendarDays className="w-4 h-4" /><span>Vencimento: {formatDate(invoice.dueDate)}</span></div><button type="button" onClick={() => toggleExpanded(invoice.key)} className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-foreground"><ListChecks className="w-3.5 h-3.5" />{isExpanded ? "Ocultar compras" : `Ver compras (${invoice.transactions.length})`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} /></button></div>
-            <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-80 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}><div className="space-y-2 max-h-72 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2">{invoice.transactions.map((transaction) => <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm gap-3"><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p></div><div className="text-right flex-shrink-0"><p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${transaction.paid ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>{transaction.paid ? "Pago" : "Pendente"}</span></div></div>)}</div></div>
-            {!invoice.paid ? <Button type="button" disabled={Boolean(savingId)} onClick={() => openPaymentModal(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow"><CheckCircle2 className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Marcar fatura como paga"}</Button> : <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => undoPayment(invoice)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento"}</Button>}
+            <div className={`transition-all duration-500 ease-in-out ${isExpanded ? "max-h-80 opacity-100 mb-4" : "max-h-0 opacity-0 mb-0"} overflow-hidden`}><div className="space-y-2 max-h-72 overflow-auto rounded-2xl border border-border bg-secondary/20 p-2">{invoice.transactions.map((transaction) => <div key={transaction.id} className="flex items-center justify-between rounded-xl bg-card px-3 py-2 text-sm shadow-sm gap-3"><div className="min-w-0"><p className="font-medium truncate">{transaction.description}</p><p className="text-xs text-muted-foreground">Compra: {formatDate(transaction.purchase_date)} {transaction.installment_total ? `• ${transaction.installment_number}/${transaction.installment_total}` : ""}</p></div><div className="text-right flex-shrink-0"><p className="font-semibold">{formatCurrency(Number(transaction.amount))}</p><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${transaction.paid ? "bg-success/10 text-success" : transaction.paid_amount > 0 ? "bg-primary/10 text-primary" : "bg-warning/10 text-warning"}`}>{transaction.paid ? "Pago" : transaction.paid_amount > 0 ? `Parcial · pago ${formatCurrency(transaction.paid_amount)} · falta ${formatCurrency(transaction.remaining_amount)}` : "Pendente"}</span></div></div>)}</div></div>
+            {invoice.payments.length > 0 && <div className="rounded-xl border border-border p-3 mb-4 space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Histórico de pagamentos</p>
+              {invoice.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium">{formatDate(payment.payment_date)} · {formatCurrency(Number(payment.amount))}</p>
+                  <p className="text-xs text-muted-foreground truncate">{payment.allocations.length} {payment.allocations.length === 1 ? "compra contemplada" : "compras contempladas"} · {payment.description}</p>
+                </div>
+                <Button type="button" size="sm" variant="ghost" disabled={Boolean(savingId)} onClick={() => undoPayment(invoice, payment.id)} className="shrink-0">
+                  <RotateCcw className="w-3.5 h-3.5 mr-1" /> Desfazer
+                </Button>
+              </div>)}
+            </div>}
+            {!invoice.paid
+              ? <Button type="button" disabled={Boolean(savingId)} onClick={() => openPaymentModal(invoice)} className="w-full gradient-primary text-primary-foreground shadow-glow"><Wallet className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Registrar pagamento"}</Button>
+              : invoice.payments.length === 0
+                ? <Button type="button" disabled={Boolean(savingId)} variant="outline" onClick={() => undoPayment(invoice)} className="w-full"><RotateCcw className="w-4 h-4 mr-2" /> {isSaving ? "Salvando..." : "Desfazer pagamento antigo"}</Button>
+                : null}
           </Card>;
         })}
       </div>
@@ -340,17 +410,18 @@ const Invoices = () => {
             </div>
 
             <div>
-              <Label className="text-sm font-medium">Valor para quitação integral (R$)</Label>
+              <Label className="text-sm font-medium">Valor do pagamento (R$)</Label>
               <Input
                 type="number"
                 step="0.01"
                 min="0.01"
+                max={paymentInvoice?.pendingTotal ?? 0}
                 value={paymentAmount}
-                readOnly
+                onChange={(e) => setPaymentAmount(e.target.value)}
                 className="mt-1.5"
               />
               <p className="text-xs text-muted-foreground mt-1.5">
-                No momento, somente a quitação integral é permitida. O pagamento parcial será habilitado quando houver controle do saldo restante e histórico de alocações.
+                Saldo pendente: {formatCurrency(paymentInvoice?.pendingTotal ?? 0)}. O valor será distribuído automaticamente entre as compras mais antigas; o restante continuará em aberto.
               </p>
             </div>
 
@@ -376,12 +447,12 @@ const Invoices = () => {
             </Button>
             <Button
               type="button"
-              disabled={!paymentAccountId || paymentProcessing || !matchesInvoicePendingAmount(Number(paymentAmount), paymentInvoice?.pendingTotal ?? 0)}
+              disabled={!paymentAccountId || paymentProcessing || !isValidInvoicePaymentAmount(Number(paymentAmount), paymentInvoice?.pendingTotal ?? 0)}
               onClick={confirmPayment}
               className="gradient-primary text-primary-foreground shadow-glow"
             >
               <CheckCircle2 className="w-4 h-4 mr-2" />
-              {paymentProcessing ? "Processando..." : "Confirmar pagamento"}
+              {paymentProcessing ? "Processando..." : "Registrar pagamento"}
             </Button>
           </DialogFooter>
         </DialogContent>
