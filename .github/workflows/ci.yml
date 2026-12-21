@@ -34,7 +34,7 @@ jobs:
         run: npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
 
       - name: Lint changed application files
-        run: npx eslint api/telegram/webhook.js api/telegram/setup-webhook.js api/notifications/reminders.js api/notifications/weekly-summary.js api/notifications/test.js src/pages/TelegramAssistant.tsx src/lib/loans.ts src/test/loans.test.ts src/test/invoice-utils.test.ts src/lib/invoice-utils.ts src/pages/Invoices.tsx src/pages/Transactions.tsx src/pages/Dashboard.tsx src/pages/Reports.tsx src/lib/financial-summary.ts src/lib/financial-assistant.ts src/hooks/useCashFlowProjection.ts
+        run: npx eslint api/telegram/webhook.js api/telegram/setup-webhook.js api/notifications/reminders.js api/notifications/weekly-summary.js api/notifications/test.js src/pages/TelegramAssistant.tsx src/lib/loans.ts src/test/loans.test.ts src/test/invoice-utils.test.ts src/test/notification-partial-payments.test.ts src/lib/invoice-utils.ts src/pages/Invoices.tsx src/pages/Transactions.tsx src/pages/Dashboard.tsx src/pages/Reports.tsx src/lib/financial-summary.ts src/lib/financial-assistant.ts src/hooks/useCashFlowProjection.ts
 
       - name: Unit tests
         run: npm test
