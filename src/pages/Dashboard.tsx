@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ArrowUpRight, Wallet, AlertTriangle, Send, CheckCircle2, Clock, CalendarDays, RefreshCw, HandCoins, TrendingDown } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { iso, startOfMonth, endOfMonth, getPresetRange, type PeriodPreset } from "@/lib/date-utils";
 import { supabase } from "@/lib/supabase";
@@ -23,7 +24,15 @@ type RecurringRow = { id: string; title: string; amount: number; next_due: strin
 
 const formatDateShort = (date: string) => new Date(date).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 
-const StatCard = ({ label, value, icon: Icon, tone, subtitle }: any) => (
+type StatCardProps = {
+  label: string;
+  value: string | number;
+  icon: LucideIcon;
+  tone: "primary" | "success" | "warning";
+  subtitle: string;
+};
+
+const StatCard = ({ label, value, icon: Icon, tone, subtitle }: StatCardProps) => (
   <Card className="p-5 shadow-soft border-border">
     <div className="flex items-start justify-between mb-3">
       <div className={`w-10 h-10 rounded-full ${tone === "success" ? "bg-success-soft" : tone === "warning" ? "bg-warning-soft" : "bg-primary-soft"} flex items-center justify-center`}>
