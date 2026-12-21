@@ -99,7 +99,7 @@ export function useCashFlowProjection(): CashFlowProjection {
         //    Use coalesce of due_date / transaction_date as the reference date.
         const { data: futureExpenses, error: expErr } = await supabase
           .from("transactions")
-          .select("amount, due_date, transaction_date")
+          .select("id, amount, due_date, transaction_date")
           .eq("user_id", userId)
           .eq("type", "expense")
           .eq("paid", false)
@@ -119,7 +119,7 @@ export function useCashFlowProjection(): CashFlowProjection {
         // ---------- 4. Future installments (paid=false, has installment_group_id, due_date in range) ----------
         const { data: futureInstallments, error: instErr } = await supabase
           .from("transactions")
-          .select("amount, due_date")
+          .select("id, amount, due_date")
           .eq("user_id", userId)
           .eq("type", "expense")
           .eq("paid", false)
@@ -134,7 +134,7 @@ export function useCashFlowProjection(): CashFlowProjection {
         //    We look for unpaid credit-card expenses whose invoice_month falls within the window.
         const { data: futureInvoices, error: invErr } = await supabase
           .from("transactions")
-          .select("amount, invoice_month")
+          .select("id, amount, invoice_month")
           .eq("user_id", userId)
           .eq("type", "expense")
           .eq("paid", false)
@@ -148,6 +148,33 @@ export function useCashFlowProjection(): CashFlowProjection {
         // Also capture invoices that have both invoice_month AND installment_group_id
         // These are already counted in futureInstallments, so we skip them here.
         // The installment query already covers installment_group_id != null.
+
+        // Subtract amounts already allocated by partial invoice payments.
+        const expenseIds = [
+          ...filteredExpenses.map((row) => row.id),
+          ...(futureInstallments || []).map((row) => row.id),
+          ...(futureInvoices || []).map((row) => row.id),
+        ];
+        const { data: allocations, error: allocationsError } = expenseIds.length > 0
+          ? await supabase
+              .from("invoice_payment_allocations")
+              .select("transaction_id, amount")
+              .eq("user_id", userId)
+              .in("transaction_id", expenseIds)
+          : { data: [], error: null };
+
+        if (allocationsError) throw allocationsError;
+
+        const allocatedByTransaction = new Map<string, number>();
+        (allocations || []).forEach((allocation) => {
+          allocatedByTransaction.set(
+            allocation.transaction_id,
+            (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+          );
+        });
+
+        const outstanding = (row: { id: string; amount: number }) =>
+          Math.max(0, Number(row.amount || 0) - (allocatedByTransaction.get(row.id) || 0));
 
         // ---------- Build daily projection ----------
         // Create a map of date -> net change
@@ -170,7 +197,7 @@ export function useCashFlowProjection(): CashFlowProjection {
         for (const row of filteredExpenses) {
           const d = row.due_date || row.transaction_date;
           ensureDay(d);
-          dailyDelta[d] -= Number(row.amount);
+          dailyDelta[d] -= outstanding(row);
         }
 
         // Installments
@@ -178,7 +205,7 @@ export function useCashFlowProjection(): CashFlowProjection {
           const d = row.due_date;
           if (d && d > todayISO && d <= end90) {
             ensureDay(d);
-            dailyDelta[d] -= Number(row.amount);
+            dailyDelta[d] -= outstanding(row);
           }
         }
 
@@ -187,7 +214,7 @@ export function useCashFlowProjection(): CashFlowProjection {
           const d = row.invoice_month;
           if (d && d > todayISO && d <= end90) {
             ensureDay(d);
-            dailyDelta[d] -= Number(row.amount);
+            dailyDelta[d] -= outstanding(row);
           }
         }
 
