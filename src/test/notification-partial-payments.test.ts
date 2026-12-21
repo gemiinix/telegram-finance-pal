@@ -40,6 +40,37 @@ describe("Telegram invoice due reminders", () => {
     expect(invoices[0].count).toBe(1);
   });
 
+  it("uses the stored invoice month and card due date for a generated recurring card purchase", () => {
+    const invoices = buildInvoiceItems(
+      [{
+        id: "recurring-card-purchase",
+        user_id: "user-1",
+        account_id: "card-1",
+        amount: 22,
+        transaction_date: "2026-06-05",
+        purchase_date: "2026-05-10",
+        due_date: "2026-06-05",
+        invoice_month: "2026-06-01",
+      }],
+      [{
+        id: "card-1",
+        name: "Cartão principal",
+        type: "credit",
+        payment_due_day: 5,
+        statement_closing_day: 20,
+      }],
+      ["2026-06-05"],
+    );
+
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0]).toMatchObject({
+      invoice_month: "2026-06-01",
+      due_date: "2026-06-05",
+      total: 22,
+      count: 1,
+    });
+  });
+
   it("does not send a card invoice reminder when every purchase is fully allocated", () => {
     const invoices = buildInvoiceItems(
       [{
