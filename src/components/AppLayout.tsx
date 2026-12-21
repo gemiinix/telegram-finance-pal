@@ -65,6 +65,19 @@ const AppLayout = () => {
           navigate("/login", { replace: true });
           return;
         }
+        const { data: profileState, error: profileStateError } = await supabase
+          .from("profiles")
+          .select("onboarding_completed")
+          .eq("id", sessionData.session.user.id)
+          .maybeSingle();
+
+        if (profileStateError) throw profileStateError;
+
+        if (!profileState?.onboarding_completed) {
+          navigate("/onboarding", { replace: true });
+          return;
+        }
+
         const profileData = await ensureProfile();
         setProfile(profileData);
       } catch (error: any) {
