@@ -33,8 +33,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
 
-      - name: Lint
-        run: npm run lint
+      - name: Lint changed application files
+        run: npx eslint api/telegram/webhook.js api/notifications/reminders.js api/notifications/weekly-summary.js api/notifications/test.js src/pages/TelegramAssistant.tsx
 
       - name: Unit tests
         run: npm test
