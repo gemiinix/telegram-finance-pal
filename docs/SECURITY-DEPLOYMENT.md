@@ -20,28 +20,17 @@ Paste the first value as `CRON_SECRET` and the second as `TELEGRAM_WEBHOOK_SECRE
 
 After adding the variables, redeploy the production deployment so the Functions receive them.
 
-## 2. Update the Telegram webhook secret
+## 2. Configure the Telegram webhook from the app
 
-The webhook now rejects requests unless Telegram sends the configured `X-Telegram-Bot-Api-Secret-Token` header. Update the Bot API webhook configuration using the same `TELEGRAM_WEBHOOK_SECRET` value saved in Vercel.
+The webhook now rejects requests unless Telegram sends the configured `X-Telegram-Bot-Api-Secret-Token` header.
 
-Set these shell variables locally without sharing them:
+1. Sign in to the production app.
+2. Open **Assistente Telegram**.
+3. Click **Configurar webhook automaticamente**.
 
-```bash
-export TELEGRAM_BOT_TOKEN='your-bot-token'
-export TELEGRAM_WEBHOOK_SECRET='the-same-value-saved-in-vercel'
-export WEBHOOK_URL='https://your-production-domain/api/telegram/webhook'
-```
+The authenticated server endpoint uses `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from Vercel, validates the bot with `getMe`, calls `setWebhook`, and verifies the result with `getWebhookInfo`. It is restricted to the configured owner account. No token or secret is sent to the browser, copied into a terminal, or committed to the repository.
 
-Then run:
-
-```bash
-curl --request POST \
-  "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-  --data-urlencode "url=${WEBHOOK_URL}" \
-  --data-urlencode "secret_token=${TELEGRAM_WEBHOOK_SECRET}"
-```
-
-Do not add `drop_pending_updates=true`; pending updates should not be discarded during this change. Confirm that Telegram returns `"ok": true`.
+The endpoint does not request `drop_pending_updates=true`, so pending Telegram updates are preserved.
 
 ## 3. Cron endpoints
 
