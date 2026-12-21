@@ -53,11 +53,22 @@ const Auth = ({ mode }: { mode: "login" | "signup" }) => {
         return;
       }
 
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data: signInData, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
 
+      const signedInUser = signInData.user;
+      if (!signedInUser) throw new Error("Não foi possível identificar a conta autenticada.");
+
+      const { data: profileState, error: profileStateError } = await supabase
+        .from("profiles")
+        .select("onboarding_completed")
+        .eq("id", signedInUser.id)
+        .maybeSingle();
+
+      if (profileStateError) throw profileStateError;
+
       toast.success("Bem-vindo de volta!");
-      navigate("/app");
+      navigate(profileState?.onboarding_completed ? "/app" : "/onboarding", { replace: true });
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível autenticar. Verifique os dados e tente novamente.");
     } finally {
