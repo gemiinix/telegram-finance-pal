@@ -1363,42 +1363,75 @@ const handleDocument = async (message) => {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
+  if (!secret) return res.status(500).json({ ok: false, error: "Missing TELEGRAM_WEBHOOK_SECRET server env var" });
+  if (req.headers["x-telegram-bot-api-secret-token"] !== secret) {
+    return res.status(401).json({ ok: false, error: "Invalid webhook secret" });
+  }
   if (!supabase) return res.status(500).json({ ok: false, error: "Missing Supabase server env vars" });
-  if (secret && req.headers["x-telegram-bot-api-secret-token"] !== secret) return res.status(401).json({ ok: false, error: "Invalid webhook secret" });
+
+  const updateId = req.body?.update_id;
+  if (!Number.isSafeInteger(updateId) || updateId < 0) {
+    return res.status(400).json({ ok: false, error: "Invalid Telegram update_id" });
+  }
+
   try {
-    const message = req.body?.message;
-    if (!message) return res.status(200).json({ ok: true, ignored: true });
+    const { error: claimError } = await supabase
+      .from("telegram_webhook_updates")
+      .insert({ update_id: updateId, status: "processing" });
 
-    // Áudio/voz
-    if (message.voice || message.audio) {
-      await handleVoice(message);
-      return res.status(200).json({ ok: true });
+    // Telegram may redeliver an update. A unique update_id prevents a second
+    // execution after the first delivery has been claimed.
+    if (claimError?.code === "23505") {
+      return res.status(200).json({ ok: true, duplicate: true });
     }
+    if (claimError) throw claimError;
 
-    // Foto (cupom fiscal, nota, comprovante, fatura)
-    if (message.photo && message.photo.length > 0) {
-      await handlePhoto(message);
-      return res.status(200).json({ ok: true });
-    }
-
-    // Documento (PDF de fatura, imagem como arquivo)
-    if (message.document) {
-      await handleDocument(message);
-      return res.status(200).json({ ok: true });
-    }
-
-    // Texto
-    if (!message.text) return res.status(200).json({ ok: true, ignored: true });
-    if (message.text.startsWith("/start")) await handleStart(message);
-    else await handleMessage(message);
-    return res.status(200).json({ ok: true });
-  } catch (error) {
-    console.error("Webhook error:", error);
-    // Tenta avisar o usuário sobre o erro
     try {
-      const chatId = req.body?.message?.chat?.id;
-      if (chatId) await send(String(chatId), `❌ Ops, deu um erro interno: ${String(error?.message || error).slice(0, 150)}\n\nTenta de novo!`);
-    } catch {}
-    return res.status(200).json({ ok: false, error: error?.message || "Unknown error" });
+      const message = req.body?.message;
+      if (message) {
+        // Áudio/voz
+        if (message.voice || message.audio) {
+          await handleVoice(message);
+        } else if (message.photo && message.photo.length > 0) {
+          // Foto (cupom fiscal, nota, comprovante, fatura)
+          await handlePhoto(message);
+        } else if (message.document) {
+          // Documento (PDF de fatura, imagem como arquivo)
+          await handleDocument(message);
+        } else if (message.text) {
+          // Texto
+          if (message.text.startsWith("/start")) await handleStart(message);
+          else await handleMessage(message);
+        }
+      }
+
+      const { error: completeError } = await supabase
+        .from("telegram_webhook_updates")
+        .update({ status: "processed", completed_at: new Date().toISOString(), error: null })
+        .eq("update_id", updateId);
+      if (completeError) throw completeError;
+
+      return res.status(200).json({ ok: true });
+    } catch (error) {
+      console.error("Webhook processing error:", error);
+      const errorMessage = String(error?.message || error).slice(0, 500);
+      const { error: statusError } = await supabase
+        .from("telegram_webhook_updates")
+        .update({ status: "failed", error: errorMessage })
+        .eq("update_id", updateId);
+      if (statusError) console.error("Could not mark Telegram update as failed:", statusError);
+
+      // Telegram receives 2xx after a failed update so a partial side effect is
+      // not replayed automatically. The user is notified and can resend safely.
+      try {
+        const chatId = req.body?.message?.chat?.id;
+        if (chatId) await send(String(chatId), "❌ Não consegui concluir essa mensagem. Revise os dados e envie novamente.");
+      } catch {}
+      return res.status(200).json({ ok: false, error: "Update processing failed" });
+    }
+  } catch (error) {
+    console.error("Webhook claim error:", error);
+    // A failure to persist the idempotency claim is transient; let Telegram retry.
+    return res.status(500).json({ ok: false, error: "Could not register Telegram update" });
   }
 }
