@@ -150,23 +150,42 @@ export async function deleteLoanPayment(id: string): Promise<void> {
 }
 
 export function calculatePRICE(principal: number, monthlyRate: number, installments: number): number[] {
-  if (monthlyRate <= 0) {
-    const equal = principal / installments;
-    return Array.from({ length: installments }, () => equal);
+  if (
+    !Number.isFinite(principal) ||
+    principal < 0 ||
+    !Number.isFinite(monthlyRate) ||
+    monthlyRate < 0 ||
+    !Number.isInteger(installments) ||
+    installments <= 0
+  ) {
+    return [];
   }
-  const pmt = principal * (monthlyRate * Math.pow(1 + monthlyRate, installments)) / (Math.pow(1 + monthlyRate, installments) - 1);
+
+  if (principal === 0) {
+    return Array.from({ length: installments }, () => 0);
+  }
+
+  const factor = Math.pow(1 + monthlyRate, installments);
+  const payment = monthlyRate === 0
+    ? principal / installments
+    : principal * (monthlyRate * factor) / (factor - 1);
+
   const values: number[] = [];
   let balance = principal;
+
   for (let i = 0; i < installments; i++) {
     const interest = balance * monthlyRate;
-    const amortization = pmt - interest;
-    values.push(Number(pmt.toFixed(2)));
-    balance = Math.max(0, balance - amortization);
+    // Use rounded payments in the balance calculation so the final installment
+    // settles the actual remaining balance, including its accrued interest.
+    const installment = i === installments - 1
+      ? balance + interest
+      : payment;
+    const roundedInstallment = Number(installment.toFixed(2));
+
+    values.push(roundedInstallment);
+    balance = Math.max(0, balance - (roundedInstallment - interest));
   }
-  const total = values.reduce((s, v) => s + v, 0);
-  if (Math.abs(total - principal) > 0.01) {
-    values[values.length - 1] = Number((values[values.length - 1] + (principal - total)).toFixed(2));
-  }
+
   return values;
 }
 
