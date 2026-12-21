@@ -6,6 +6,8 @@ import privateInvoiceUndoHelperMigration from "../../supabase/migrations/2026122
 import targetedFinancialIndexesMigration from "../../supabase/migrations/20261221180931_add_targeted_financial_query_indexes.sql?raw";
 import recurringGenerationMigration from "../../supabase/migrations/20261221182956_make_recurring_generation_atomic_and_idempotent.sql?raw";
 import hardenedRecurringReferenceMigration from "../../supabase/migrations/20261221183224_harden_recurring_reference_and_index.sql?raw";
+import recurringAnchorMigration from "../../supabase/migrations/20261221183750_preserve_recurring_schedule_anchor_day_and_month.sql?raw";
+import monthEndAndCardRecurrenceMigration from "../../supabase/migrations/20261221183811_preserve_month_end_recurrences_and_card_invoice_dates.sql?raw";
 
 // Static SQL contract checks keep critical safeguards visible in CI.
 // They complement, but do not replace, database-backed integration tests.
@@ -224,5 +226,49 @@ describe("recurring transaction reference hardening", () => {
     expect(hardenedSql).toContain(
       "revoke all on function public.validate_recurring_transaction_reference() from public, anon, authenticated",
     );
+  });
+});
+
+
+describe("recurring schedule calendar anchors", () => {
+  const anchorSql = recurringAnchorMigration.replace(/\\s+/g, " ").toLowerCase();
+
+  it("backfills each existing schedule's original day and month", () => {
+    expect(anchorSql).toContain("add column if not exists anchor_day smallint");
+    expect(anchorSql).toContain("add column if not exists anchor_month smallint");
+    expect(anchorSql).toContain("extract(day from next_due)");
+    expect(anchorSql).toContain("extract(month from next_due)");
+  });
+
+  it("derives missing anchors for newly inserted schedules", () => {
+    expect(anchorSql).toContain("create trigger set_recurring_transaction_anchors_before_insert");
+    expect(anchorSql).toContain("new.anchor_day := extract(day from new.next_due)");
+    expect(anchorSql).toContain("new.anchor_month := extract(month from new.next_due)");
+  });
+});
+
+describe("month-end and card recurrence date preservation", () => {
+  const recurringSql = monthEndAndCardRecurrenceMigration.replace(/\\s+/g, " ").toLowerCase();
+
+  it("uses the saved day anchor when advancing monthly and yearly schedules", () => {
+    expect(recurringSql).toContain("least(v_rec.anchor_day, v_days_in_target_month)");
+    expect(recurringSql).toContain("v_rec.anchor_month");
+    expect(recurringSql).toContain("make_date(");
+  });
+
+  it("applies the credit-card closing-day and due-day offsets", () => {
+    expect(recurringSql).toContain("a.statement_closing_day, a.payment_due_day");
+    expect(recurringSql).toContain("v_payment_due_day <= v_closing_day");
+    expect(recurringSql).toContain("v_invoice_month := (");
+    expect(recurringSql).toContain("v_due_date := make_date(");
+    expect(recurringSql).toContain("purchase_date,");
+    expect(recurringSql).toContain("due_date,");
+    expect(recurringSql).toContain("invoice_month,");
+  });
+
+  it("keeps schedule generation as an authenticated security-invoker RPC", () => {
+    expect(recurringSql).toContain("security invoker");
+    expect(recurringSql).toContain("revoke all on function public.generate_recurring_transaction(uuid, date)");
+    expect(recurringSql).toContain("grant execute on function public.generate_recurring_transaction(uuid, date) to authenticated");
   });
 });
