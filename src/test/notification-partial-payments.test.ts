@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { buildInvoiceItems } from "../../api/notifications/reminders.js";
+import { buildSummaryMessage } from "../../api/notifications/weekly-summary.js";
+import { money } from "../../lib/format.js";
+
+describe("Telegram invoice due reminders", () => {
+  it("reports only the unpaid remainder after partial allocations", () => {
+    const invoices = buildInvoiceItems(
+      [
+        {
+          id: "purchase-1",
+          user_id: "user-1",
+          account_id: "card-1",
+          amount: 100,
+          transaction_date: "2026-12-01",
+          due_date: "2026-12-25",
+          invoice_month: "2026-12-01",
+        },
+        {
+          id: "purchase-2",
+          user_id: "user-1",
+          account_id: "card-1",
+          amount: 80,
+          transaction_date: "2026-12-02",
+          due_date: "2026-12-25",
+          invoice_month: "2026-12-01",
+        },
+      ],
+      [{ id: "card-1", name: "Cartão principal", type: "credit", payment_due_day: 25 }],
+      ["2026-12-25"],
+      [
+        { transaction_id: "purchase-1", amount: 25 },
+        { transaction_id: "purchase-1", amount: 15 },
+        { transaction_id: "purchase-2", amount: 80 },
+      ],
+    );
+
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0].total).toBe(60);
+    expect(invoices[0].count).toBe(1);
+  });
+
+  it("does not send a card invoice reminder when every purchase is fully allocated", () => {
+    const invoices = buildInvoiceItems(
+      [{
+        id: "purchase-1",
+        user_id: "user-1",
+        account_id: "card-1",
+        amount: 100,
+        transaction_date: "2026-12-01",
+        due_date: "2026-12-25",
+        invoice_month: "2026-12-01",
+      }],
+      [{ id: "card-1", name: "Cartão principal", type: "credit", payment_due_day: 25 }],
+      ["2026-12-25"],
+      [{ transaction_id: "purchase-1", amount: 100 }],
+    );
+
+    expect(invoices).toHaveLength(0);
+  });
+});
+
+describe("Telegram weekly summary partial payment totals", () => {
+  it("counts allocated amounts as paid and subtracts them from pending", () => {
+    const message = buildSummaryMessage({
+      start: "2026-12-14",
+      end: "2026-12-20",
+      transactions: [
+        {
+          id: "income-1",
+          type: "income",
+          amount: 200,
+          description: "Salário",
+          source: "manual",
+          category_id: null,
+          paid: true,
+        },
+        {
+          id: "expense-1",
+          type: "expense",
+          amount: 120,
+          description: "Compra no cartão",
+          source: "manual",
+          category_id: "category-1",
+          paid: false,
+        },
+        {
+          id: "expense-2",
+          type: "expense",
+          amount: 40,
+          description: "Conta quitada",
+          source: "manual",
+          category_id: "category-2",
+          paid: true,
+        },
+      ],
+      categories: [
+        { id: "category-1", name: "Mercado" },
+        { id: "category-2", name: "Contas" },
+      ],
+      allocations: [{ transaction_id: "expense-1", amount: 35 }],
+    });
+
+    expect(message).toContain(`Despesas pagas: ${money(75)}`);
+    expect(message).toContain(`Despesas pendentes: ${money(85)}`);
+    expect(message).toContain(`Total de despesas: ${money(160)}`);
+    expect(message).toContain(`Resultado: ${money(125)}`);
+  });
+});
