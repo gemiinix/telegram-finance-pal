@@ -397,10 +397,9 @@ async function handleProjection(userId: string): Promise<string> {
     .select("current_balance, type")
     .eq("user_id", userId);
 
-  const currentBalance = (accountRows || []).filter((row: any) => row.type !== 'credit').reduce(
-    (sum, row) => sum + Number(row.current_balance || 0),
-    0
-  );
+  const currentBalance = (accountRows || [])
+    .filter((row: { type: string | null; current_balance: number | null }) => row.type !== "credit")
+    .reduce((sum, row) => sum + Number(row.current_balance || 0), 0);
 
   const today = new Date();
   const todayISO = iso(today);
