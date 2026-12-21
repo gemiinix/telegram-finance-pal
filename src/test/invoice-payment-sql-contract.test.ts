@@ -5,6 +5,7 @@ import partialInvoiceUndoPermissionsMigration from "../../supabase/migrations/20
 import privateInvoiceUndoHelperMigration from "../../supabase/migrations/20261221175156_move_invoice_payment_undo_to_private_helper.sql?raw";
 import targetedFinancialIndexesMigration from "../../supabase/migrations/20261221180931_add_targeted_financial_query_indexes.sql?raw";
 import recurringGenerationMigration from "../../supabase/migrations/20261221182956_make_recurring_generation_atomic_and_idempotent.sql?raw";
+import hardenedRecurringReferenceMigration from "../../supabase/migrations/20261221183224_harden_recurring_reference_and_index.sql?raw";
 
 // Static SQL contract checks keep critical safeguards visible in CI.
 // They complement, but do not replace, database-backed integration tests.
@@ -197,5 +198,31 @@ describe("atomic recurring transaction generation SQL contract", () => {
   it("checks ownership before accepting a recurrence reference", () => {
     expect(recurringSql).toContain("v_owner_id is distinct from new.user_id");
     expect(recurringSql).toContain("revoke all on function public.validate_recurring_transaction_reference() from public, anon, authenticated");
+  });
+});
+
+
+describe("recurring transaction reference hardening", () => {
+  const hardenedSql = hardenedRecurringReferenceMigration.replace(/\\s+/g, " ").toLowerCase();
+
+  it("keeps the occurrence index useful for the recurrence foreign key and due lookup", () => {
+    expect(hardenedSql).toContain(
+      "create unique index transactions_recurring_occurrence_unique_idx on public.transactions (recurring_transaction_id, recurrence_due_date, user_id)",
+    );
+  });
+
+  it("only permits expense rows to carry a recurrence reference", () => {
+    expect(hardenedSql).toContain("if new.type is distinct from 'expense'");
+    expect(hardenedSql).toContain(
+      "before insert or update of recurring_transaction_id, recurrence_due_date, user_id, type",
+    );
+  });
+
+  it("keeps recurrence reference validation owner-scoped and invoker-secured", () => {
+    expect(hardenedSql).toContain("security invoker");
+    expect(hardenedSql).toContain("v_owner_id is distinct from new.user_id");
+    expect(hardenedSql).toContain(
+      "revoke all on function public.validate_recurring_transaction_reference() from public, anon, authenticated",
+    );
   });
 });
