@@ -44,12 +44,29 @@ const shouldSendToday = (setting, now) => {
   return dayMatches && hourMatches;
 };
 
-const buildSummaryMessage = ({ start, end, transactions, categories }) => {
+const buildSummaryMessage = ({ start, end, transactions, categories, allocations = [] }) => {
   const categoryById = new Map((categories || []).map((category) => [category.id, category]));
+  const allocatedByTransaction = new Map();
+  allocations.forEach((allocation) => {
+    allocatedByTransaction.set(
+      allocation.transaction_id,
+      (allocatedByTransaction.get(allocation.transaction_id) || 0) + Number(allocation.amount || 0),
+    );
+  });
+
+  const expenses = transactions.filter((item) => item.type === "expense");
   const income = transactions.filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const paidExpenses = transactions.filter((item) => item.type === "expense" && item.paid).reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const pendingExpenses = transactions.filter((item) => item.type === "expense" && !item.paid).reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const totalExpenses = paidExpenses + pendingExpenses;
+  const paidExpenses = expenses.reduce((sum, item) => {
+    const amount = Number(item.amount || 0);
+    const allocated = allocatedByTransaction.get(item.id) || 0;
+    return sum + (item.paid ? amount : Math.min(amount, allocated));
+  }, 0);
+  const pendingExpenses = expenses.filter((item) => !item.paid).reduce((sum, item) => {
+    const amount = Number(item.amount || 0);
+    const allocated = allocatedByTransaction.get(item.id) || 0;
+    return sum + Math.max(0, amount - allocated);
+  }, 0);
+  const totalExpenses = expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const result = income - paidExpenses;
 
   const byCategory = new Map();
@@ -153,8 +170,30 @@ export default async function handler(req, res) {
         continue;
       }
 
+      const expenseIds = (transactions || [])
+        .filter((transaction) => transaction.type === "expense")
+        .map((transaction) => transaction.id);
+      const { data: allocations, error: allocationsError } = expenseIds.length > 0
+        ? await supabase
+            .from("invoice_payment_allocations")
+            .select("transaction_id, amount")
+            .eq("user_id", setting.user_id)
+            .in("transaction_id", expenseIds)
+        : { data: [], error: null };
+
+      if (allocationsError) {
+        failures.push({ user_id: setting.user_id, error: allocationsError.message });
+        continue;
+      }
+
       try {
-        await sendTelegramMessage(link.telegram_user_id, buildSummaryMessage({ start, end, transactions: transactions || [], categories: categories || [] }));
+        await sendTelegramMessage(link.telegram_user_id, buildSummaryMessage({
+          start,
+          end,
+          transactions: transactions || [],
+          categories: categories || [],
+          allocations: allocations || [],
+        }));
         sent += 1;
       } catch (error) {
         failures.push({ user_id: setting.user_id, error: error?.message || "Telegram error" });
