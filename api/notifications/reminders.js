@@ -60,7 +60,7 @@ const buildReminderMessage = ({ transactions, invoices, targetDate }) => {
   return `🔔 Lembrete financeiro\n\nVocê tem pendência(s) com vencimento em ${formatDate(targetDate)}.\n\n${sections.join("\n\n")}${extra}\n\n💰 Total previsto: ${formatMoney(total)}\n\nAo pagar, registre a movimentação no sistema. Para pagamentos parciais ou quitação de cartão, use a tela Faturas para manter os saldos corretos. ✅`;
 };
 
-const buildInvoiceItems = (transactions, accounts, targetDates, allocations = []) => {
+export const buildInvoiceItems = (transactions, accounts, targetDates, allocations = []) => {
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const allocatedByTransaction = new Map();
   allocations.forEach((allocation) => {
