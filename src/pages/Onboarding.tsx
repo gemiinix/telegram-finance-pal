@@ -92,7 +92,6 @@ const Onboarding = () => {
         full_name: fullName,
         email: user.email,
         currency,
-        onboarding_completed: true,
         updated_at: new Date().toISOString(),
       });
 
@@ -142,6 +141,13 @@ const Onboarding = () => {
       if (botToken.trim()) {
         toast.info("Por segurança, o token do bot não será salvo no navegador. Vamos configurar o token no backend do Supabase na etapa do Telegram.");
       }
+
+      const { error: completionError } = await supabase
+        .from("profiles")
+        .update({ onboarding_completed: true, updated_at: new Date().toISOString() })
+        .eq("id", user.id);
+
+      if (completionError) throw completionError;
 
       toast.success("Configuração inicial salva com sucesso!");
       navigate("/app");
