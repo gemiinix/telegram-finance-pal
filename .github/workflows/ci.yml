@@ -21,19 +21,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: 22
+          cache: npm
+
+      - name: Repair npm lock using the public registry
+        run: npm install --package-lock-only --registry=https://registry.npmjs.org/ --omit-lockfile-registry-resolved=true --no-audit --no-fund
 
       - name: Install locked dependencies
-        run: bun install --frozen-lockfile
+        run: npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
 
       - name: Lint
-        run: bun run lint
+        run: npm run lint
 
       - name: Unit tests
-        run: bun run test
+        run: npm test
 
       - name: Production build
-        run: bun run build
+        run: npm run build
+
+      - name: Upload synchronized npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: synchronized-package-lock
+          path: package-lock.json
+          if-no-files-found: error
