@@ -210,8 +210,8 @@ const Invoices = () => {
       toast.success("Fatura paga com sucesso!");
       setPaymentModalOpen(false);
       await loadData();
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível registrar o pagamento.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Não foi possível registrar o pagamento.");
     } finally {
       setPaymentProcessing(false);
     }
@@ -239,8 +239,8 @@ const Invoices = () => {
 
       toast.success("Pagamento da fatura desfeito.");
       await loadData();
-    } catch (error: any) {
-      toast.error(error?.message || "Não foi possível desfazer o pagamento.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Não foi possível desfazer o pagamento.");
     } finally {
       setSavingId(null);
     }
